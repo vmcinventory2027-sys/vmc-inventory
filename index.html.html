@@ -1,0 +1,1441 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vitamin Medical Center — Inventory & Control System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdfa',
+              100: '#ccfbf1',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+              800: '#115e59',
+              900: '#134e4a'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap');
+    body.lang-ar { font-family: 'Cairo', system-ui, -apple-system, sans-serif; }
+    body.lang-en { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .toast-enter { animation: slideUp 0.22s ease-out forwards; }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @media print {
+      @page { size: A4 landscape; margin: 8mm; }
+      html, body { width: 100%; height: auto; margin: 0 !important; padding: 0 !important; background: #fff !important; overflow: visible !important; }
+      body * { visibility: hidden; }
+      body.print-barcode #barcodePrintArea,
+      body.print-barcode #barcodePrintArea * { visibility: visible; }
+      body.print-barcode #barcodePrintArea {
+        position: fixed; inset: 0; background: #fff;
+        display: flex; align-items: center; justify-content: center;
+      }
+      body.print-report #reportPrintArea,
+      body.print-report #reportPrintArea * { visibility: visible; }
+      body.print-report #reportPrintArea {
+        position: static !important;
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #fff !important;
+        overflow: visible !important;
+      }
+      #reportPrintArea table {
+        width: 100% !important;
+        table-layout: fixed !important;
+        border-collapse: collapse !important;
+        word-wrap: break-word !important;
+        overflow-wrap: anywhere !important;
+      }
+      #reportPrintArea th, #reportPrintArea td {
+        padding: 4px 5px !important;
+        font-size: 9.5px !important;
+        line-height: 1.25 !important;
+      }
+      #reportPrintArea tr { page-break-inside: avoid; break-inside: avoid; }
+      .no-print { display: none !important; }
+    }
+
+    .role-locked-nav { display: none !important; }
+  </style>
+</head>
+<body class="lang-ar bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-600 to-teal-500 text-white flex items-center justify-center font-extrabold shadow-sm">
+          VMC
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-extrabold text-slate-900" data-i18n="brandTitle">فيتامين ميديكال سنتر</h1>
+          <p class="text-[11px] text-slate-500" data-i18n="brandSubtitle">نظام إدارة المخزون المركزي والرقابة — أبوظبي</p>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+        <button id="tab-accountant" onclick="switchRole('accountant')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition" data-i18n="roleAccountant">المحاسب</button>
+        <button id="tab-nurse" onclick="switchRole('nurse')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition" data-i18n="roleNurse">ممرضة القسم</button>
+        <button id="tab-gm" onclick="switchRole('gm')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition" data-i18n="roleGM">المدير العام</button>
+        <button id="tab-reports" onclick="switchRole('reports')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition" data-i18n="roleReports">التقارير والطباعة</button>
+        <button id="tab-activity" onclick="switchRole('activity')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition" data-i18n="roleActivity">سجل الحركات</button>
+      </nav>
+
+      <!-- Language & Reset -->
+      <div class="flex items-center gap-2">
+        <span id="sessionBadge" class="hidden px-2.5 py-1 rounded-lg bg-brand-50 text-brand-800 border border-brand-200 text-[11px] font-bold"></span>
+        <button id="syncBtn" onclick="syncWithGoogleSheets()" class="hidden px-2.5 py-1.5 rounded-xl border border-brand-200 bg-brand-50 hover:bg-brand-100 text-xs font-bold text-brand-800">مزامنة</button>
+        <button id="logoutBtn" onclick="logoutSession()" class="hidden px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700">خروج</button>
+        <span id="lockBadge" class="hidden px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold" data-i18n="monthLockedBadge">الشهر مقفل</span>
+        <button onclick="toggleLanguage()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700" data-i18n="switchLangBtn">English</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 no-print">
+    <div id="appView"></div>
+  </main>
+
+  <!-- Role / Dept PIN Login Modal -->
+  <div id="authModal" class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+      <div class="px-5 py-4 border-b border-slate-100 bg-brand-50">
+        <h3 class="text-base font-extrabold text-slate-900" data-i18n="loginTitle">تسجيل دخول القسم / الدور</h3>
+        <p class="text-xs text-slate-600 mt-0.5" data-i18n="loginSubtitle">كل جهاز يدخل برمز القسم الخاص به لمنع التداخل في إدخال البيانات.</p>
+      </div>
+      <form onsubmit="submitRoleLogin(event)" class="p-5 space-y-3 text-xs">
+        <div>
+          <label class="block font-bold text-slate-700 mb-1" data-i18n="loginUserLabel">اسم المستخدم / الجهاز</label>
+          <input id="loginUsername" type="text" required placeholder="e.g. Nurse-IV-01" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1" data-i18n="loginPinLabel">رمز الدخول (PIN)</label>
+          <input id="loginPin" type="password" required placeholder="••••" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1">Google Apps Script Web App URL (Optional)</label>
+          <input id="loginApiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-[11px]" />
+        </div>
+        <div id="loginError" class="hidden text-rose-700 font-bold bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></div>
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+          <div class="font-bold text-slate-800">Default Demo PINs (Change in production):</div>
+          <div>Accountant: <code>1111</code> • GM: <code>9999</code></div>
+          <div>Facial: <code>2101</code> • Derma: <code>2201</code> • IV: <code>2301</code> • Retail: <code>2401</code></div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-extrabold" data-i18n="loginBtn">دخول</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Barcode / QR Label Modal -->
+  <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-slate-900" data-i18n="barcodeTitle">ملصق كود الصنف</h3>
+        <button onclick="closeBarcodeModal()" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+      </div>
+      <div id="barcodePrintArea" class="p-6 text-center space-y-2">
+        <div class="text-xs font-bold text-brand-700">VITAMIN MEDICAL CENTER — ABU DHABI</div>
+        <div id="bcItemName" class="text-sm font-extrabold text-slate-900"></div>
+        <div id="bcItemMeta" class="text-[11px] text-slate-500"></div>
+        <div id="bcSvgContainer" class="flex justify-center my-2"></div>
+        <div id="bcItemCode" class="font-mono text-base font-extrabold tracking-widest text-slate-900"></div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+        <button onclick="closeBarcodeModal()" class="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600" data-i18n="btnClose">إغلاق</button>
+        <button onclick="printBarcodeLabel()" class="px-4 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold" data-i18n="btnPrintLabel">طباعة</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Nurse Direct Edit Modal -->
+  <div id="nurseEditModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-slate-900" data-i18n="nurseEditTitle">تعديل سجل استهلاك القسم</h3>
+        <button onclick="closeNurseEditModal()" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+      </div>
+      <form onsubmit="submitNurseEdit(event)" class="p-5 space-y-3">
+        <input type="hidden" id="neLogId" />
+        <div id="neInfo" class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600"></div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="patientIdLabel">رقم ملف المريض</label>
+          <input id="nePatientId" type="text" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono font-bold" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="dateLabel">التاريخ</label>
+            <input id="neDate" type="date" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="qtyDoseLabel">الكمية المستخدمة</label>
+            <input id="neQty" type="number" step="any" min="0.1" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-brand-700" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="doctorLabel">الدكتور المعالج</label>
+            <input id="neDoctor" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="nurseLabel">الممرضة المسؤولة</label>
+            <input id="neNurse" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1" data-i18n="notesLabel">ملاحظات</label>
+          <input id="neNotes" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeNurseEditModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600" data-i18n="btnCancel">إلغاء</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold" data-i18n="btnSaveEdit">حفظ التعديل</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Invoice Edit Modal -->
+  <div id="invoiceEditModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-slate-900" data-i18n="editInvoiceTitle">تعديل فاتورة وارد</h3>
+        <button onclick="closeInvoiceEditModal()" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+      </div>
+      <form onsubmit="submitInvoiceEdit(event)" class="p-5 space-y-3 text-xs">
+        <input type="hidden" id="ieId" />
+        <div id="ieInfo" class="p-3 rounded-xl bg-slate-50 border border-slate-200 font-bold text-slate-700"></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1" data-i18n="paidQtyLabel">الكمية المدفوعة</label>
+            <input id="iePaid" type="number" step="any" min="0" required class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1" data-i18n="bonusQtyLabel">الكمية المجانية (بونص)</label>
+            <input id="ieBonus" type="number" step="any" min="0" required class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-emerald-700" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-bold text-slate-700 mb-1" data-i18n="unitPriceLabel">سعر العلبة (AED)</label>
+            <input id="iePrice" type="number" step="any" min="0" required class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-700 mb-1" data-i18n="expiryLabel">تاريخ الانتهاء</label>
+            <input id="ieExpiry" type="date" required class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-bold text-slate-700 mb-1" data-i18n="batchLabel">رقم التشغيلة</label>
+          <input id="ieBatch" type="text" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeInvoiceEditModal()" class="px-4 py-2 rounded-xl border border-slate-200 font-bold text-slate-600" data-i18n="btnCancel">إلغاء</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold" data-i18n="btnSaveEdit">حفظ التعديل</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Import Modal -->
+  <div id="importModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+      <div class="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-slate-900" data-i18n="importModalTitle">استيراد بيانات (Excel / CSV / HTML)</h3>
+        <button onclick="closeImportModal()" class="text-slate-400 hover:text-slate-700 font-bold">✕</button>
+      </div>
+      <div class="p-5 space-y-4 text-xs">
+        <div class="p-3.5 rounded-xl bg-brand-50 border border-brand-200 text-brand-900 leading-relaxed" data-i18n="importHint">
+          استورد ملف Excel (.xlsx / .csv) لإضافة أو تحديث الأصناف، أو استورد نسخة HTML تم تصديرها مسبقاً من النظام.
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label class="border-2 border-dashed border-slate-300 hover:border-brand-500 rounded-xl p-4 text-center cursor-pointer bg-slate-50">
+            <div class="font-extrabold text-slate-900 mb-1" data-i18n="importExcelLabel">استيراد Excel / CSV</div>
+            <div class="text-[11px] text-slate-500">.xlsx, .xls, .csv</div>
+            <input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelImport(event)" />
+          </label>
+          <label class="border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-xl p-4 text-center cursor-pointer bg-slate-50">
+            <div class="font-extrabold text-slate-900 mb-1" data-i18n="importHtmlLabel">استيراد نسخة HTML</div>
+            <div class="text-[11px] text-slate-500">.html snapshot</div>
+            <input type="file" accept=".html,.htm" class="hidden" onchange="handleHtmlImport(event)" />
+          </label>
+        </div>
+        <div class="flex justify-end">
+          <button onclick="closeImportModal()" class="px-4 py-2 rounded-xl border border-slate-200 font-bold text-slate-600" data-i18n="btnClose">إغلاق</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Standalone Print Report Area -->
+  <div id="reportPrintArea" class="hidden"></div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-6 sm:end-6 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
+
+  <script>
+    function inferCategory(code) {
+      const c = String(code || '').toUpperCase();
+      if (c.startsWith('IV')) return 'iv';
+      if (c.startsWith('F')) return 'facial';
+      if (c.startsWith('R')) return 'retail';
+      return 'derma';
+    }
+
+    const I18N = {
+      ar: {
+        brandTitle: 'فيتامين ميديكال سنتر',
+        brandSubtitle: 'نظام إدارة المخزون المركزي والرقابة — أبوظبي',
+        roleAccountant: 'المحاسب',
+        roleNurse: 'ممرضة القسم',
+        roleGM: 'المدير العام',
+        roleReports: 'التقارير والطباعة',
+        roleActivity: 'سجل الحركات',
+        switchLangBtn: 'English',
+        monthLockedBadge: 'الشهر مقفل',
+        catAll: 'الكل', catDerma: 'ديرما', catFacial: 'فيشيال', catIV: 'فيتامين IV', catRetail: 'بيع مباشر',
+        deptFacial: 'قسم الفيشيال', deptDerma: 'قسم الديرما', deptIV: 'قسم فيتامين IV', deptRetail: 'قسم البيع المباشر (Retail)',
+        searchCodePlaceholder: 'ابحث بالكود أو امسح الباركود (مثال: IV144, D101)...',
+        accTitle: 'إدارة المخزن المركزي والمحاسبة',
+        accDesc: 'قائمة الأصناف الكاملة (إضافة/تعديل/حذف) وفواتير الموردين مع البونص (10+2) وحساب متوسط التكلفة.',
+        tabCatalog: 'قائمة الأصناف', tabInvoices: 'فاتورة وارد (10+2)',
+        btnAddItem: '+ إضافة صنف جديد', btnSaveItem: 'حفظ الصنف', btnCancel: 'إلغاء', btnEdit: 'تعديل', btnDelete: 'حذف', btnBarcode: 'باركود',
+        colCode: 'الكود', colItem: 'الصنف', colCategory: 'القسم', colUnits: 'العلبة / الجرعة', colStock: 'الرصيد (علبة / جرعة)',
+        colCost: 'التكلفة (AED)', colExpiry: 'الانتهاء', colActions: 'إجراءات',
+        invTitle: 'تسجيل فاتورة وارد من المورد (مخزن مركزي واحد)',
+        invDesc: 'الكمية المجانية (10+2) تضاف للرصيد وتُحسب تلقائياً ضمن متوسط التكلفة.',
+        paidQtyLabel: 'الكمية المدفوعة', bonusQtyLabel: 'الكمية المجانية (بونص)', unitPriceLabel: 'سعر العلبة (AED)',
+        batchLabel: 'رقم التشغيلة', expiryLabel: 'تاريخ الانتهاء', btnPostInvoice: 'ترحيل الفاتورة للمخزن',
+        nurseTitle: 'شاشة ممرضة القسم (تسجيل مباشر وتقرير)',
+        nurseDesc: 'اختر القسم، ابحث بالكود، سجل رقم المريض والكمية المستخدمة مع إمكانية التعديل والحذف المباشر.',
+        patientIdLabel: 'رقم ملف المريض', dateLabel: 'التاريخ', qtyDoseLabel: 'الكمية المستخدمة',
+        typeLabel: 'النوع', typePatient: 'جلسة مريض', typeWastage: 'تالف / هدر', notesLabel: 'ملاحظات',
+        btnRecordUsage: 'تسجيل الاستهلاك', kpiPatientsToday: 'مرضى اليوم', kpiTotalUsed: 'إجمالي المستهلك', kpiWastage: 'مرات الهدر',
+        nurseEditTitle: 'تعديل سجل استهلاك القسم', btnSaveEdit: 'حفظ التعديل',
+        gmTitle: 'لوحة المدير العام والجرد الشهري', gmDesc: 'إشعارات الانتهاء والنقص، مطابقة الجرد الفعلي، وتقفيل الشهر.',
+        kpiInvValue: 'قيمة المخزون (AED)', kpiTotalItems: 'إجمالي الأصناف', kpiExpiring: 'انتهاء ≤ 30 يوم', kpiLow: 'رصيد منخفض',
+        btnCopySummary: 'نسخ ملخص واتساب / إيميل', btnLockMonth: 'تقفيل الشهر', btnUnlockMonth: 'فتح الشهر',
+        reconTitle: 'مطابقة الجرد الشهري (الدفتري vs الفعلي)', colSys: 'الدفتري', colActual: 'الفعلي', colDiff: 'الفرق', colStatus: 'الحالة',
+        matchOk: 'مطابق', shortage: 'عجز', surplus: 'زيادة',
+        reportsTitle: 'مركز التقارير والطباعة والتصدير', reportsDesc: 'اطبع كل تقرير لوحده أو صدّر/استورد نسخة Excel و HTML.',
+        btnExportExcel: 'تصدير Excel', btnExportHtml: 'تصدير HTML', btnOpenImport: 'استيراد Excel / HTML', btnImportItems: 'استيراد الأصناف من Excel',
+        periodAll: 'الكل', periodMonthly: 'شهري', periodQuarterly: 'ربع سنوي', periodYearly: 'سنوي',
+        fromDateLabel: 'من تاريخ', toDateLabel: 'إلى تاريخ',
+        colOpening: 'أول المدة', colIncoming: 'الوارد (+بونص)', colConsumed: 'المستهلك/الهدر', colBalance: 'الرصيد الحالي',
+        colUnitPrice: 'السعر (WAC)', colItemValue: 'إجمالي قيمة الصنف', grandTotalLabel: 'الإجمالي العام لقيمة المخزن',
+        lblCode: 'كود الصنف (Barcode / SKU)', lblName: 'اسم الصنف', lblCategory: 'تصنيف القسم', lblPackUnit: 'وحدة الشراء / الصرف',
+        lblOpening: 'رصيد أول المدة', lblCost: 'سعر الوحدة (AED)', lblBatch: 'رقم التشغيلة (Batch)', lblExpiry: 'تاريخ الانتهاء',
+        gmSearchPlaceholder: 'ابحث بالباركود أو رقم الكود أو اسم الصنف في الجرد...',
+        invSearchPlaceholder: 'ابحث بالباركود أو الكود أو اسم الصنف لاختيار الصنف...',
+        nurseSearchPlaceholder: 'ابحث بالباركود أو الكود أو اسم الصنف لاختيار الصنف...',
+        importModalTitle: 'استيراد بيانات (Excel / CSV / HTML)',
+        importHint: 'استورد ملف Excel (.xlsx / .csv) لإضافة أو تحديث الأصناف، أو استورد نسخة HTML تم تصديرها مسبقاً من النظام.',
+        importExcelLabel: 'استيراد Excel / CSV', importHtmlLabel: 'استيراد نسخة HTML',
+        repItems: 'تقرير الأصناف', repInvoices: 'تقرير الوارد', repFacial: 'تقرير الفيشيال', repDerma: 'تقرير الديرما',
+        repIV: 'تقرير فيتامين IV', repRecon: 'تقرير المطابقة آخر المدة', btnPrintReport: 'طباعة التقرير', btnDownloadCsv: 'تحميل CSV',
+        activityTitle: 'سجل الحركات والخطوات (Audit Log)', activityDesc: 'توثيق كامل لكل إضافة أو تعديل أو حذف أو فاتورة أو جرد أو تصدير/استيراد.',
+        barcodeTitle: 'ملصق كود الصنف', btnPrintLabel: 'طباعة', btnClose: 'إغلاق',
+        toastLocked: 'الشهر مقفل — لا يمكن التعديل.', toastSaved: 'تم الحفظ وتحديث الرصيد.', toastDeleted: 'تم الحذف وتحديث الرصيد.',
+        toastExported: 'تم التصدير بنجاح.', toastImported: 'تم الاستيراد بنجاح.', toastError: 'حدث خطأ أثناء العملية.',
+        doctorLabel: 'الدكتور المعالج', nurseLabel: 'الممرضة المسؤولة', doctorShort: 'الدكتور', nurseShort: 'الممرضة',
+        doctorNurseShort: 'الدكتور / الممرضة', allDoctors: 'كل الأطباء', allNurses: 'كل الممرضات', chooseOption: '-- اختر --',
+        addDoctorTitle: 'إضافة دكتور', addNurseTitle: 'إضافة ممرضة', addUnitTitle: 'إضافة وحدة', editInvoiceTitle: 'تعديل فاتورة وارد',
+        supplierLabel: 'اسم المورد', invoiceNoLabel: 'رقم الفاتورة', supplierInvCol: 'المورد / رقم الفاتورة',
+        addInvoiceLineBtn: '+ إضافة صنف للفاتورة', printDraftInvBtn: 'طباعة مسودة الفاتورة للمطابقة', printInvByNoBtn: 'طباعة فاتورة بالرقم',
+        pinMgmtTitle: 'إدارة الأرقام السرية للدخول (PIN)', pinMgmtDesc: 'صلاحية المدير العام فقط — غيّر الرقم السري لكل قسم لمنع التداخل.',
+        btnSavePins: 'حفظ الأرقام السرية', colLineValue: 'الإجمالي (AED)', invoiceTotalLabel: 'إجمالي الفاتورة:',
+        unitCol: 'الوحدة', totalCol: 'الإجمالي', printReceiptBtn: 'طباعة إيصال المريض', addPatientItemBtn: '+ إضافة صنف للمريض',
+        sameUnitHint: 'بنفس وحدة الصنف', retailMarginTitle: 'متابعة هامش البيع المباشر (Retail Margin)',
+        addItemFirst: 'أضف صنفاً أولاً', profitLabel: 'الربح:', totalPrefix: 'الإجمالي:',
+        alertExpired: 'تنبيه: الصنف منتهي الصلاحية!', alertExpiringSoon: 'تنبيه: الصنف قريب الانتهاء',
+        loginTitle: 'تسجيل دخول القسم / الدور', loginSubtitle: 'كل جهاز يدخل برمز القسم الخاص به لمنع التداخل في إدخال البيانات.',
+        loginUserLabel: 'اسم المستخدم / الجهاز', loginPinLabel: 'رمز الدخول (PIN)', loginBtn: 'دخول'
+      },
+      en: {
+        brandTitle: 'Vitamin Medical Center',
+        brandSubtitle: 'Central Inventory & Control System — Abu Dhabi',
+        roleAccountant: 'Accountant',
+        roleNurse: 'Department Nurse',
+        roleGM: 'General Manager',
+        roleReports: 'Reports & Print',
+        roleActivity: 'Activity Log',
+        switchLangBtn: 'العربية',
+        monthLockedBadge: 'Month Locked',
+        catAll: 'All', catDerma: 'Derma', catFacial: 'Facial', catIV: 'IV Vitamin', catRetail: 'Retail',
+        deptFacial: 'Facial Dept', deptDerma: 'Derma Dept', deptIV: 'IV Vitamin Dept', deptRetail: 'Retail Dept',
+        searchCodePlaceholder: 'Search by code or scan barcode (e.g. IV144, D101)...',
+        accTitle: 'Central Store & Accounting',
+        accDesc: 'Full items catalog (CRUD) and supplier invoices with 10+2 bonus & WAC calculation.',
+        tabCatalog: 'Items Catalog', tabInvoices: 'Supplier Invoice (10+2)',
+        btnAddItem: '+ Add New Item', btnSaveItem: 'Save Item', btnCancel: 'Cancel', btnEdit: 'Edit', btnDelete: 'Delete', btnBarcode: 'Barcode',
+        colCode: 'Code', colItem: 'Item', colCategory: 'Category', colUnits: 'Pack / Dose', colStock: 'Stock (Pack / Dose)',
+        colCost: 'Cost (AED)', colExpiry: 'Expiry', colActions: 'Actions',
+        invTitle: 'Post Supplier Invoice (Single Central Store)',
+        invDesc: 'Bonus quantities (10+2) increase stock and recalculate Weighted Average Cost.',
+        paidQtyLabel: 'Paid Qty', bonusQtyLabel: 'Bonus Qty (FOC)', unitPriceLabel: 'Pack Price (AED)',
+        batchLabel: 'Batch / Lot', expiryLabel: 'Expiry Date', btnPostInvoice: 'Post Invoice',
+        nurseTitle: 'Department Nurse Console & Report',
+        nurseDesc: 'Select department, search by code, log patient ID & dose qty with direct edit/delete.',
+        patientIdLabel: 'Patient File ID', dateLabel: 'Date', qtyDoseLabel: 'Qty Used',
+        typeLabel: 'Type', typePatient: 'Patient Session', typeWastage: 'Wastage', notesLabel: 'Notes',
+        btnRecordUsage: 'Record Usage', kpiPatientsToday: 'Patients Today', kpiTotalUsed: 'Total Used', kpiWastage: 'Wastage Logs',
+        nurseEditTitle: 'Edit Consumption Record', btnSaveEdit: 'Save Changes',
+        gmTitle: 'General Manager Dashboard & Audit', gmDesc: 'Expiry & low-stock alerts, monthly reconciliation, and period lock.',
+        kpiInvValue: 'Stock Value (AED)', kpiTotalItems: 'Total Items', kpiExpiring: 'Expiring ≤ 30d', kpiLow: 'Low Stock',
+        btnCopySummary: 'Copy WhatsApp / Email Summary', btnLockMonth: 'Lock Month', btnUnlockMonth: 'Unlock Month',
+        reconTitle: 'Monthly Reconciliation (System vs Physical)', colSys: 'System', colActual: 'Actual', colDiff: 'Variance', colStatus: 'Status',
+        matchOk: 'Match', shortage: 'Shortage', surplus: 'Surplus',
+        reportsTitle: 'Reports, Print & Backup Center', reportsDesc: 'Print any report individually or Export/Import Excel & HTML snapshots.',
+        btnExportExcel: 'Export Excel', btnExportHtml: 'Export HTML', btnOpenImport: 'Import Excel / HTML', btnImportItems: 'Import Items from Excel',
+        periodAll: 'All', periodMonthly: 'Monthly', periodQuarterly: 'Quarterly', periodYearly: 'Yearly',
+        fromDateLabel: 'From', toDateLabel: 'To',
+        colOpening: 'Opening', colIncoming: 'Incoming (+Bonus)', colConsumed: 'Consumed/Waste', colBalance: 'Current Balance',
+        colUnitPrice: 'Price (WAC)', colItemValue: 'Item Total Value', grandTotalLabel: 'Grand Total Warehouse Value',
+        lblCode: 'Item Code (Barcode / SKU)', lblName: 'Item Name', lblCategory: 'Department Category', lblPackUnit: 'Purchase / Dispense Unit',
+        lblOpening: 'Opening Stock', lblCost: 'Unit Price (AED)', lblBatch: 'Batch / Lot Number', lblExpiry: 'Expiry Date',
+        gmSearchPlaceholder: 'Search by barcode, code, or item name in audit...',
+        invSearchPlaceholder: 'Search by barcode, code, or item name to select...',
+        nurseSearchPlaceholder: 'Search by barcode, code, or item name to select...',
+        importModalTitle: 'Import Data (Excel / CSV / HTML)',
+        importHint: 'Import an Excel (.xlsx / .csv) file to add/update items, or restore an exported HTML snapshot.',
+        importExcelLabel: 'Import Excel / CSV', importHtmlLabel: 'Import HTML Snapshot',
+        repItems: 'Items Report', repInvoices: 'Invoices Report', repFacial: 'Facial Dept Report', repDerma: 'Derma Dept Report',
+        repIV: 'IV Vitamin Dept Report', repRecon: 'End-of-Period Reconciliation', btnPrintReport: 'Print Report', btnDownloadCsv: 'Download CSV',
+        activityTitle: 'Activity Log (Audit Trail)', activityDesc: 'Full log of every create, edit, delete, invoice, consumption, audit, export, and import.',
+        barcodeTitle: 'Item Barcode Label', btnPrintLabel: 'Print', btnClose: 'Close',
+        toastLocked: 'Month is locked — changes disabled.', toastSaved: 'Saved and stock updated.', toastDeleted: 'Deleted and stock updated.',
+        toastExported: 'Exported successfully.', toastImported: 'Imported successfully.', toastError: 'Operation failed.',
+        doctorLabel: 'Treating Doctor', nurseLabel: 'Responsible Nurse', doctorShort: 'Doctor', nurseShort: 'Nurse',
+        doctorNurseShort: 'Doctor / Nurse', allDoctors: 'All Doctors', allNurses: 'All Nurses', chooseOption: '-- Select --',
+        addDoctorTitle: 'Add Doctor', addNurseTitle: 'Add Nurse', addUnitTitle: 'Add Unit', editInvoiceTitle: 'Edit Supplier Invoice',
+        supplierLabel: 'Supplier Name', invoiceNoLabel: 'Invoice Number', supplierInvCol: 'Supplier / Invoice #',
+        addInvoiceLineBtn: '+ Add Item to Invoice', printDraftInvBtn: 'Print Draft Invoice (Verify)', printInvByNoBtn: 'Print Invoice by #',
+        pinMgmtTitle: 'Department Access PINs Management', pinMgmtDesc: 'General Manager only — update access PIN for each role/department.',
+        btnSavePins: 'Save PINs', colLineValue: 'Total (AED)', invoiceTotalLabel: 'Invoice Total:',
+        unitCol: 'Unit', totalCol: 'Total', printReceiptBtn: 'Print Patient Receipt', addPatientItemBtn: '+ Add Item for Patient',
+        sameUnitHint: 'same as item unit', retailMarginTitle: 'Retail Margin Tracker',
+        addItemFirst: 'Add an item first', profitLabel: 'Profit:', totalPrefix: 'Total:',
+        alertExpired: 'Alert: Item is expired!', alertExpiringSoon: 'Alert: Item expiring soon',
+        loginTitle: 'Department / Role Sign In', loginSubtitle: 'Each device signs in with its department PIN to prevent conflicts.',
+        loginUserLabel: 'Username / Device', loginPinLabel: 'Access PIN', loginBtn: 'Sign In'
+      }
+    };
+
+    const STORAGE_KEY = 'vmc_inventory_empty_v2';
+    const TODAY_STR = new Date().toISOString().slice(0, 10);
+
+    function defaultState() {
+      return {
+        lang: 'ar', role: 'accountant', accTab: 'catalog', dept: 'iv', selectedReport: 'items',
+        monthLocked: false, searchQuery: '', categoryFilter: 'all', visibleLimit: 40,
+        showItemForm: false, editingUid: null, dateFrom: '', dateTo: '', periodPreset: 'all',
+        selectedInvCode: '', selectedNurseCode: '', selectedRetailCode: '',
+        activityRole: 'all', activityDept: 'all', gmSearchQuery: '', invSearchQuery: '', nurseSearchQuery: '',
+        editingInvoiceId: null, customUnits: ['Piece', 'Vial', 'Syringe', 'Ampule', 'ML', 'Pen'],
+        invoiceDraftLines: [], invoiceSupplier: '', invoiceNumber: '', invoiceDate: TODAY_STR,
+        nursePatientId: '', nurseDoctor: '', nurseName: '', nurseDate: TODAY_STR, nurseType: 'patient',
+        nurseNotes: '', nurseDraftLines: [], doctorsList: ['Dr. Ahmed', 'Dr. Sara', 'Dr. Lina'],
+        nursesList: ['Nurse Mona', 'Nurse Huda', 'Nurse Reem'], reportDoctorFilter: 'all', reportNurseFilter: 'all',
+        retailPrices: {}, rolePins: { accountant: '1111', gm: '9999', facial: '2101', derma: '2201', iv: '2301', retail: '2401' },
+        session: null, sheetsApiUrl: '', nextUid: 1, nextLogId: 1,
+        items: [], invoices: [], consumptionLogs: [], activityLogs: []
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed.items)) return defaultState();
+        return { ...defaultState(), ...parsed };
+      } catch {
+        return defaultState();
+      }
+    }
+
+    let state = loadState();
+    function saveState() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {} }
+    function t(key) { return (I18N[state.lang] && I18N[state.lang][key]) || key; }
+
+    function logActivity(role, action, dept, details) {
+      state.activityLogs.unshift({
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        time: `${TODAY_STR} ${new Date().toTimeString().slice(0, 8)}`,
+        role, action, dept: dept || '-', details
+      });
+      if (state.activityLogs.length > 400) state.activityLogs.length = 400;
+    }
+
+    function showToast(msg, type = 'success') {
+      const colors = { success: 'bg-emerald-700 text-white', warning: 'bg-amber-600 text-white', error: 'bg-rose-700 text-white' };
+      const el = document.createElement('div');
+      el.className = `toast-enter pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs font-bold ${colors[type] || colors.success}`;
+      el.textContent = msg;
+      document.getElementById('toastContainer').appendChild(el);
+      setTimeout(() => el.remove(), 3000);
+    }
+
+    function getItem(code) { return state.items.find(i => i.code.toUpperCase() === String(code || '').toUpperCase()); }
+
+    function getStock(item) {
+      const openingPacks = Number(item.openingPacks || 0);
+      const purchasedPacks = Number(item.purchasedPacks || 0);
+      const usedDoses = state.consumptionLogs.filter(l => l.code === item.code).reduce((s, l) => s + Number(l.qtyDoses || 0), 0);
+      const availPacks = Math.max(0, openingPacks + purchasedPacks - usedDoses);
+      return { availDoses: availPacks, availPacks, usedDoses };
+    }
+
+    function daysUntil(dateStr) { return Math.ceil((new Date(dateStr) - new Date(TODAY_STR)) / (1000 * 60 * 60 * 24)); }
+    function catLabel(cat) { return ({ derma: t('catDerma'), facial: t('catFacial'), iv: t('catIV'), retail: t('catRetail') })[cat] || cat; }
+    function deptLabel(dept) { return ({ facial: t('deptFacial'), derma: t('deptDerma'), iv: t('deptIV'), retail: t('deptRetail') })[dept] || dept; }
+
+    function applyLang() {
+      const isAr = state.lang === 'ar';
+      document.documentElement.lang = isAr ? 'ar' : 'en';
+      document.documentElement.dir = isAr ? 'rtl' : 'ltr';
+      document.body.className = `${isAr ? 'lang-ar' : 'lang-en'} bg-slate-50 text-slate-800 min-h-screen flex flex-col`;
+      document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.getAttribute('data-i18n')); });
+      document.getElementById('lockBadge').classList.toggle('hidden', !state.monthLocked);
+    }
+
+    function toggleLanguage() { state.lang = state.lang === 'ar' ? 'en' : 'ar'; saveState(); applyLang(); renderApp(); }
+    function switchRole(role) { state.role = role; saveState(); renderApp(); }
+
+    function openBarcode(code) {
+      const item = getItem(code);
+      if (!item) return;
+      document.getElementById('bcItemName').textContent = item.name;
+      document.getElementById('bcItemMeta').textContent = `${catLabel(item.category)} • 1 ${item.packUnit} = ${item.convFactor} ${item.doseUnit} • Exp: ${item.expiry}`;
+      document.getElementById('bcItemCode').textContent = item.code;
+      const bars = Array.from(item.code).map((ch, idx) => `<rect x="${idx * 10}" y="0" width="${(ch.charCodeAt(0) % 3) + 2}" height="48" fill="#0f172a" />`).join('');
+      document.getElementById('bcSvgContainer').innerHTML = `<svg width="${item.code.length * 10}" height="48" viewBox="0 0 ${item.code.length * 10} 48">${bars}</svg>`;
+      document.body.classList.add('print-barcode');
+      document.body.classList.remove('print-report');
+      document.getElementById('barcodeModal').classList.remove('hidden');
+    }
+
+    function closeBarcodeModal() { document.getElementById('barcodeModal').classList.add('hidden'); document.body.classList.remove('print-barcode'); }
+    function printBarcodeLabel() { document.body.classList.add('print-barcode'); document.body.classList.remove('print-report'); window.print(); }
+
+    function filteredItems() {
+      const q = (state.searchQuery || '').trim().toLowerCase();
+      return state.items.filter(i => {
+        if (state.categoryFilter !== 'all' && i.category !== state.categoryFilter) return false;
+        if (!q) return true;
+        return i.code.toLowerCase().includes(q) || i.name.toLowerCase().includes(q);
+      });
+    }
+
+    function addCustomUnitPrompt() {
+      const name = prompt(state.lang === 'ar' ? 'أدخل اسم الوحدة الجديدة (مثال: Bottle, Kit):' : 'Enter new unit name:');
+      if (!name || !name.trim()) return;
+      const clean = name.trim();
+      state.customUnits = state.customUnits || ['Piece', 'Vial', 'Syringe', 'Ampule', 'ML', 'Pen'];
+      if (!state.customUnits.includes(clean)) state.customUnits.push(clean);
+      saveState(); renderApp();
+      const sel = document.getElementById('fPackUnit');
+      if (sel) sel.value = clean;
+      showToast(t('toastSaved'), 'success');
+    }
+
+    function openItemForm(uid = null) {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      state.showItemForm = true; state.editingUid = uid; renderApp();
+    }
+
+    function saveItemForm(e) {
+      e.preventDefault();
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const code = document.getElementById('fCode').value.trim().toUpperCase();
+      const name = document.getElementById('fName').value.trim();
+      const category = document.getElementById('fCat').value;
+      const packUnit = document.getElementById('fPackUnit').value.trim() || 'Piece';
+      if (!(state.customUnits || []).includes(packUnit)) state.customUnits = [...(state.customUnits || []), packUnit];
+      const openingPacks = Math.max(0, parseFloat(document.getElementById('fOpening').value) || 0);
+      const costPerPack = Math.max(0, parseFloat(document.getElementById('fCost').value) || 0);
+      const batch = document.getElementById('fBatch').value.trim() || `VMC-${code}`;
+      const expiry = document.getElementById('fExpiry').value || '2027-12-31';
+
+      if (state.editingUid) {
+        const item = state.items.find(i => i.uid === state.editingUid);
+        if (item) {
+          Object.assign(item, { code, name, category, packUnit, doseUnit: packUnit, convFactor: 1, openingPacks, costPerPack, batch, expiry });
+          logActivity('accountant', 'ITEM_EDIT', '-', `${code} — ${name}`);
+        }
+      } else {
+        state.items.unshift({
+          uid: state.nextUid++, code, name, category, packUnit, doseUnit: packUnit, convFactor: 1,
+          openingPacks, purchasedPacks: 0, bonusPacks: 0, costPerPack, batch, expiry, actualCountPacks: openingPacks
+        });
+        logActivity('accountant', 'ITEM_ADD', '-', `${code} — ${name}`);
+      }
+      state.showItemForm = false; state.editingUid = null;
+      saveState(); showToast(t('toastSaved'), 'success'); renderApp();
+    }
+
+    function deleteItem(uid) {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const item = state.items.find(i => i.uid === uid);
+      state.items = state.items.filter(i => i.uid !== uid);
+      if (item) logActivity('accountant', 'ITEM_DELETE', '-', `${item.code} — ${item.name}`);
+      saveState(); showToast(t('toastDeleted'), 'warning'); renderApp();
+    }
+
+    function recalculateInvoicesForItem(code) {
+      const item = getItem(code);
+      if (!item) return;
+      const itemInvoices = state.invoices.filter(v => v.code === code).slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || (Number(a.id || 0) - Number(b.id || 0)));
+      let totalIn = 0, totalBonus = 0, runningPacks = Number(item.openingPacks || 0), runningVal = runningPacks * Number(item.costPerPack || 0);
+      let latestBatch = item.batch, latestExpiry = item.expiry;
+      itemInvoices.forEach(inv => {
+        const paid = Number(inv.paidQty || 0), bonus = Number(inv.bonusQty || 0), price = Number(inv.unitPrice || 0), qty = paid + bonus;
+        runningVal += paid * price; runningPacks += qty;
+        inv.wac = runningPacks > 0 ? Number((runningVal / runningPacks).toFixed(2)) : price;
+        totalIn += qty; totalBonus += bonus;
+        if (inv.batch) latestBatch = inv.batch;
+        if (inv.expiry) latestExpiry = inv.expiry;
+      });
+      item.purchasedPacks = totalIn; item.bonusPacks = totalBonus;
+      if (itemInvoices.length) { item.costPerPack = itemInvoices[itemInvoices.length - 1].wac; item.batch = latestBatch; item.expiry = latestExpiry; }
+    }
+
+    function openInvoiceEdit(id) {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const inv = state.invoices.find(v => v.id === id);
+      if (!inv) return;
+      document.getElementById('ieId').value = inv.id;
+      document.getElementById('ieInfo').textContent = `${inv.code} — ${inv.name} (${inv.date})`;
+      document.getElementById('iePaid').value = inv.paidQty;
+      document.getElementById('ieBonus').value = inv.bonusQty;
+      document.getElementById('iePrice').value = inv.unitPrice;
+      document.getElementById('ieExpiry').value = inv.expiry || '2027-12-31';
+      document.getElementById('ieBatch').value = inv.batch || '';
+      document.getElementById('invoiceEditModal').classList.remove('hidden');
+    }
+
+    function closeInvoiceEditModal() { document.getElementById('invoiceEditModal').classList.add('hidden'); }
+
+    function submitInvoiceEdit(e) {
+      e.preventDefault();
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const id = parseInt(document.getElementById('ieId').value, 10);
+      const inv = state.invoices.find(v => v.id === id);
+      if (!inv) return;
+      inv.paidQty = Math.max(0, parseFloat(document.getElementById('iePaid').value) || 0);
+      inv.bonusQty = Math.max(0, parseFloat(document.getElementById('ieBonus').value) || 0);
+      inv.unitPrice = Math.max(0, parseFloat(document.getElementById('iePrice').value) || 0);
+      inv.expiry = document.getElementById('ieExpiry').value || inv.expiry;
+      inv.batch = document.getElementById('ieBatch').value.trim() || inv.batch;
+      recalculateInvoicesForItem(inv.code);
+      logActivity('accountant', 'INVOICE_EDIT', '-', `${inv.code} (Paid:${inv.paidQty}, Bonus:${inv.bonusQty})`);
+      saveState(); closeInvoiceEditModal(); showToast(t('toastSaved'), 'success'); renderApp();
+    }
+
+    function deleteInvoice(id) {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const inv = state.invoices.find(v => v.id === id);
+      if (!inv) return;
+      state.invoices = state.invoices.filter(v => v.id !== id);
+      recalculateInvoicesForItem(inv.code);
+      logActivity('accountant', 'INVOICE_DELETE', '-', `${inv.code} (Paid:${inv.paidQty}, Bonus:${inv.bonusQty})`);
+      saveState(); showToast(t('toastDeleted'), 'warning'); renderApp();
+    }
+
+    function addInvoiceDraftLine() {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const code = (document.getElementById('invCode')?.value || state.selectedInvCode || '').trim().toUpperCase();
+      const item = getItem(code);
+      if (!item) return showToast(t('toastError'), 'error');
+      const paidQty = Math.max(0, parseFloat(document.getElementById('invPaid')?.value) || 0);
+      const bonusQty = Math.max(0, parseFloat(document.getElementById('invBonus')?.value) || 0);
+      const unitPrice = Math.max(0, parseFloat(document.getElementById('invPrice')?.value) || 0);
+      const batch = document.getElementById('invBatch')?.value.trim() || item.batch;
+      const expiry = document.getElementById('invExpiry')?.value || item.expiry;
+      if (paidQty + bonusQty <= 0) return showToast(t('toastError'), 'error');
+      state.invoiceDraftLines.push({ code: item.code, name: item.name, unit: item.packUnit, paidQty, bonusQty, unitPrice, batch, expiry });
+      saveState(); renderApp();
+    }
+
+    function removeInvoiceDraftLine(idx) { state.invoiceDraftLines.splice(idx, 1); saveState(); renderApp(); }
+
+    function postMultiInvoice() {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const lines = state.invoiceDraftLines || [];
+      if (!lines.length) return showToast(t('toastError'), 'error');
+      const supplier = (document.getElementById('invSupplier')?.value || state.invoiceSupplier || 'Supplier').trim();
+      const invoiceNumber = (document.getElementById('invNumber')?.value || state.invoiceNumber || '').trim();
+      const date = document.getElementById('invDate')?.value || state.invoiceDate || TODAY_STR;
+
+      lines.forEach(l => {
+        const item = getItem(l.code);
+        if (!item) return;
+        const totalIn = Number(l.paidQty) + Number(l.bonusQty);
+        const stock = getStock(item);
+        const prevVal = stock.availPacks * Number(item.costPerPack || 0);
+        const newVal = Number(l.paidQty) * Number(l.unitPrice || 0);
+        const newPacks = stock.availPacks + totalIn;
+        const wac = newPacks > 0 ? Number(((prevVal + newVal) / newPacks).toFixed(2)) : item.costPerPack;
+        item.purchasedPacks += totalIn; item.bonusPacks += Number(l.bonusQty); item.costPerPack = wac;
+        item.batch = l.batch || item.batch; item.expiry = l.expiry || item.expiry;
+        item.actualCountPacks = Number(item.actualCountPacks || 0) + totalIn;
+        state.invoices.unshift({ id: Date.now() + Math.floor(Math.random() * 10000), date, supplier, invoiceNumber, code: item.code, name: item.name, paidQty: l.paidQty, bonusQty: l.bonusQty, unitPrice: l.unitPrice, wac, batch: l.batch, expiry: l.expiry });
+      });
+
+      logActivity('accountant', 'MULTI_INVOICE_IN', '-', `${supplier} (${invoiceNumber || '-'}) — ${lines.length} items`);
+      state.invoiceDraftLines = [];
+      saveState(); showToast(t('toastSaved'), 'success'); renderApp();
+    }
+
+    function filterPickerItems(query) {
+      const q = (query || '').trim().toLowerCase();
+      if (!q) return state.items;
+      return state.items.filter(i => i.code.toLowerCase().includes(q) || i.name.toLowerCase().includes(q) || String(i.batch || '').toLowerCase().includes(q));
+    }
+
+    function onInvSearchInput(val) {
+      state.invSearchQuery = val;
+      const matches = filterPickerItems(val);
+      if (matches.length) state.selectedInvCode = matches[0].code;
+      renderApp();
+      const el = document.getElementById('invSearchInput');
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    }
+
+    function onNurseSearchInput(val) {
+      state.nurseSearchQuery = val;
+      const matches = filterPickerItems(val);
+      if (matches.length) state.selectedNurseCode = matches[0].code;
+      renderApp();
+      const el = document.getElementById('nurseSearchInput');
+      if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    }
+
+    function renderAccountantView() {
+      const dis = state.monthLocked ? 'disabled opacity-50 cursor-not-allowed' : '';
+      const editingItem = state.editingUid ? state.items.find(i => i.uid === state.editingUid) : null;
+      const cats = [['all', t('catAll')], ['derma', t('catDerma')], ['facial', t('catFacial')], ['iv', t('catIV')], ['retail', t('catRetail')]];
+      let bodyHtml = '';
+
+      if (state.accTab === 'catalog') {
+        const list = filteredItems();
+        const visible = list.slice(0, state.visibleLimit);
+        const rows = visible.map(item => {
+          const st = getStock(item);
+          const days = daysUntil(item.expiry);
+          const expCls = days <= 30 ? 'text-rose-700 bg-rose-50 font-bold' : 'text-slate-600';
+          return `
+            <tr class="border-b border-slate-100 text-xs hover:bg-slate-50">
+              <td class="px-3 py-2.5 font-mono font-extrabold text-brand-700 whitespace-nowrap">${item.code}</td>
+              <td class="px-3 py-2.5 font-bold text-slate-900">${item.name}</td>
+              <td class="px-3 py-2.5 whitespace-nowrap">${catLabel(item.category)}</td>
+              <td class="px-3 py-2.5 whitespace-nowrap text-slate-600">1 ${item.packUnit} = ${item.convFactor} ${item.doseUnit}</td>
+              <td class="px-3 py-2.5 whitespace-nowrap font-bold">${st.availPacks.toFixed(1)} ${item.packUnit} <span class="text-slate-400">(${st.availDoses.toFixed(0)} ${item.doseUnit})</span></td>
+              <td class="px-3 py-2.5 whitespace-nowrap font-mono">${Number(item.costPerPack).toFixed(2)}</td>
+              <td class="px-3 py-2.5 whitespace-nowrap"><span class="px-2 py-0.5 rounded-md ${expCls}">${item.expiry}</span></td>
+              <td class="px-3 py-2.5 whitespace-nowrap">
+                <div class="flex items-center gap-1">
+                  <button onclick="openBarcode('${item.code}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold">${t('btnBarcode')}</button>
+                  <button onclick="openItemForm(${item.uid})" ${dis} class="px-2 py-1 rounded-lg bg-brand-50 text-brand-700 hover:bg-brand-100 font-bold">${t('btnEdit')}</button>
+                  <button onclick="deleteItem(${item.uid})" ${dis} class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold">${t('btnDelete')}</button>
+                </div>
+              </td>
+            </tr>`;
+        }).join('');
+
+        const formHtml = state.showItemForm ? `
+          <form onsubmit="saveItemForm(event)" class="bg-white rounded-2xl border border-brand-200 p-4 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            <div><label class="block font-bold text-slate-600 mb-1">${t('lblCode')}</label><input id="fCode" required value="${editingItem ? editingItem.code : ''}" placeholder="IV-200" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" /></div>
+            <div class="lg:col-span-2"><label class="block font-bold text-slate-600 mb-1">${t('lblName')}</label><input id="fName" required value="${editingItem ? editingItem.name : ''}" placeholder="VIT D" class="w-full px-3 py-2 rounded-xl border border-slate-200" /></div>
+            <div><label class="block font-bold text-slate-600 mb-1">${t('lblCategory')}</label><select id="fCat" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold bg-white"><option value="derma" ${editingItem?.category === 'derma' ? 'selected' : ''}>Derma</option><option value="facial" ${editingItem?.category === 'facial' ? 'selected' : ''}>Facial</option><option value="iv" ${editingItem?.category === 'iv' ? 'selected' : ''}>IV Vitamin</option><option value="retail" ${editingItem?.category === 'retail' ? 'selected' : ''}>Retail</option></select></div>
+            <div><label class="block font-bold text-slate-600 mb-1">${t('lblPackUnit')}</label><div class="flex gap-1"><select id="fPackUnit" class="flex-1 px-2.5 py-2 rounded-xl border border-slate-200 font-bold bg-white">${(state.customUnits || ['Piece', 'Vial', 'Syringe', 'Ampule', 'ML', 'Pen']).map(u => `<option value="${u}" ${(editingItem?.packUnit || 'Piece') === u ? 'selected' : ''}>${u}</option>`).join('')}</select><button type="button" onclick="addCustomUnitPrompt()" class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-extrabold text-slate-700">+</button></div></div>
+            <div><label class="block font-bold text-slate-600 mb-1">${t('lblOpening')}</label><input id="fOpening" type="number" step="any" min="0" value="${editingItem ? editingItem.openingPacks : 5}" class="w-full px-3 py-2 rounded-xl border border-slate-200" /></div>
+            <div><label class="block font-bold text-slate-600 mb-1">${t('lblCost')}</label><input id="fCost" type="number" step="any" min="0" value="${editingItem ? editingItem.costPerPack : 100}" class="w-full px-3 py-2 rounded-xl border border-slate-200" /></div>
+            <div><label class="block font-bold text-slate-600 mb-1">${t('lblBatch')}</label><input id="fBatch" value="${editingItem ? editingItem.batch : ''}" class="w-full px-3 py-2 rounded-xl border border-slate-200" /></div>
+            <div><label class="block font-bold text-slate-600 mb-1">${t('lblExpiry')}</label><input id="fExpiry" type="date" value="${editingItem ? editingItem.expiry : '2027-12-31'}" class="w-full px-3 py-2 rounded-xl border border-slate-200" /></div>
+            <div class="lg:col-span-4 flex justify-end items-end gap-2"><button type="button" onclick="state.showItemForm=false;state.editingUid=null;renderApp();" class="px-4 py-2 rounded-xl border border-slate-200 font-bold text-slate-600">${t('btnCancel')}</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold">${t('btnSaveItem')}</button></div>
+          </form>` : '';
+
+        bodyHtml = `${formHtml}<div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3"><div class="flex flex-wrap items-center justify-between gap-3"><input type="text" value="${state.searchQuery}" oninput="state.searchQuery=this.value;renderApp();" placeholder="${t('searchCodePlaceholder')}" class="flex-1 min-w-[220px] px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold" /><div class="flex flex-wrap gap-1">${cats.map(([k, l]) => `<button onclick="state.categoryFilter='${k}';renderApp();" class="px-3 py-1.5 rounded-xl text-xs font-bold ${state.categoryFilter === k ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}">${l}</button>`).join('')}</div><div class="flex flex-wrap gap-2"><button onclick="openImportModal()" ${dis} class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">${t('btnImportItems')}</button><button onclick="openItemForm(null)" ${dis} class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold">${t('btnAddItem')}</button></div></div><div class="overflow-x-auto"><table class="w-full text-start"><thead class="bg-slate-50 border-b border-slate-200 text-xs text-slate-500"><tr><th class="px-3 py-2 text-start">${t('colCode')}</th><th class="px-3 py-2 text-start">${t('colItem')}</th><th class="px-3 py-2 text-start">${t('colCategory')}</th><th class="px-3 py-2 text-start">${t('colUnits')}</th><th class="px-3 py-2 text-start">${t('colStock')}</th><th class="px-3 py-2 text-start">${t('colCost')}</th><th class="px-3 py-2 text-start">${t('colExpiry')}</th><th class="px-3 py-2 text-start">${t('colActions')}</th></tr></thead><tbody>${rows || `<tr><td colspan="8" class="py-8 text-center text-slate-400">No items</td></tr>`}</tbody></table></div>${list.length > state.visibleLimit ? `<div class="text-center"><button onclick="state.visibleLimit+=40;renderApp();" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-700">Show more (${visible.length}/${list.length})</button></div>` : ''}</div>`;
+      } else {
+        const draftLines = state.invoiceDraftLines || [];
+        const draftTotal = draftLines.reduce((s, l) => s + (Number(l.paidQty || 0) * Number(l.unitPrice || 0)), 0);
+        const draftRowsHtml = draftLines.map((l, idx) => `<tr class="border-b border-slate-100 text-xs"><td class="px-3 py-2 font-mono font-bold text-brand-700">${l.code}</td><td class="px-3 py-2 font-bold">${l.name}</td><td class="px-3 py-2">${l.unit}</td><td class="px-3 py-2">${l.paidQty} + <span class="text-emerald-700 font-bold">${l.bonusQty}</span></td><td class="px-3 py-2 font-mono">${Number(l.unitPrice).toFixed(2)}</td><td class="px-3 py-2 font-mono font-bold">${(Number(l.paidQty) * Number(l.unitPrice)).toFixed(2)}</td><td class="px-3 py-2">${l.expiry}</td><td class="px-3 py-2"><button type="button" onclick="removeInvoiceDraftLine(${idx})" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold">${t('btnDelete')}</button></td></tr>`).join('');
+        const invRows = state.invoices.map(inv => `<tr class="border-b border-slate-100 text-xs"><td class="px-3 py-2 font-mono">${inv.date}</td><td class="px-3 py-2 font-bold text-slate-900">${inv.supplier || '-'} <span class="text-slate-400 font-mono">${inv.invoiceNumber || ''}</span></td><td class="px-3 py-2 font-mono font-bold text-brand-700">${inv.code}</td><td class="px-3 py-2 font-bold">${inv.name}</td><td class="px-3 py-2">${inv.paidQty} + <span class="text-emerald-700 font-bold">${inv.bonusQty}</span></td><td class="px-3 py-2 font-mono">${Number(inv.unitPrice).toFixed(2)}</td><td class="px-3 py-2 font-mono font-bold text-brand-700">${Number(inv.wac).toFixed(2)}</td><td class="px-3 py-2">${inv.expiry}</td><td class="px-3 py-2 whitespace-nowrap"><div class="flex items-center gap-1"><button onclick="openInvoiceEdit(${inv.id})" ${dis} class="px-2 py-1 rounded-lg bg-brand-50 text-brand-700 hover:bg-brand-100 font-bold">${t('btnEdit')}</button><button onclick="deleteInvoice(${inv.id})" ${dis} class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold">${t('btnDelete')}</button></div></td></tr>`).join('');
+
+        bodyHtml = `
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4 text-xs">
+            <div><h3 class="text-sm font-extrabold text-slate-900">${t('invTitle')}</h3><p class="text-slate-500 mt-0.5">${t('invDesc')}</p></div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div><label class="block font-bold mb-1">${t('supplierLabel')}</label><input id="invSupplier" type="text" value="${state.invoiceSupplier || ''}" oninput="state.invoiceSupplier=this.value;saveState();" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" /></div>
+              <div><label class="block font-bold mb-1">${t('invoiceNoLabel')}</label><input id="invNumber" type="text" value="${state.invoiceNumber || ''}" oninput="state.invoiceNumber=this.value;saveState();" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" /></div>
+              <div><label class="block font-bold mb-1">${t('dateLabel')}</label><input id="invDate" type="date" value="${state.invoiceDate || TODAY_STR}" onchange="state.invoiceDate=this.value;saveState();" class="w-full px-3 py-2 rounded-xl border border-slate-200" /></div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
+              <div class="lg:col-span-2 space-y-1.5"><label class="block font-bold">${t('colItem')}</label><input id="invSearchInput" type="text" value="${state.invSearchQuery}" oninput="onInvSearchInput(this.value)" placeholder="${t('invSearchPlaceholder')}" class="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold bg-slate-50" /><select id="invCode" onchange="state.selectedInvCode=this.value;" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold bg-white">${filterPickerItems(state.invSearchQuery).map(i => `<option value="${i.code}" ${state.selectedInvCode === i.code ? 'selected' : ''}>${i.code} — ${i.name} (${i.packUnit})</option>`).join('')}</select></div>
+              <div><label class="block font-bold mb-1">${t('paidQtyLabel')}</label><input id="invPaid" type="number" step="any" min="0" value="10" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" /></div>
+              <div><label class="block font-bold mb-1">${t('bonusQtyLabel')}</label><input id="invBonus" type="number" step="any" min="0" value="2" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-emerald-700" /></div>
+              <div><label class="block font-bold mb-1">${t('lblCost')}</label><input id="invPrice" type="number" step="any" min="0" value="120" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold" /></div>
+              <div><label class="block font-bold mb-1">${t('expiryLabel')}</label><input id="invExpiry" type="date" value="2027-11-30" class="w-full px-3 py-2 rounded-xl border border-slate-200" /></div>
+            </div>
+            <div class="flex flex-wrap gap-3 items-center">
+              <input id="invBatch" type="text" placeholder="${t('batchLabel')}" class="w-48 px-3 py-2 rounded-xl border border-slate-200" />
+              <button type="button" onclick="addInvoiceDraftLine()" ${dis} class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">${t('addInvoiceLineBtn')}</button>
+              <button type="button" onclick="postMultiInvoice()" ${dis} class="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold">${t('btnPostInvoice')}</button>
+              <button type="button" onclick="printDraftInvoiceForVerification()" class="px-4 py-2 rounded-xl border border-brand-300 bg-brand-50 hover:bg-brand-100 text-brand-800 font-bold">${t('printDraftInvBtn')}</button>
+              <button type="button" onclick="printInvoiceByNumber()" class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold">${t('printInvByNoBtn')}</button>
+              <div class="ms-auto font-extrabold text-brand-700">${t('invoiceTotalLabel')} ${draftTotal.toFixed(2)} AED</div>
+            </div>
+            ${draftLines.length ? `<div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-start"><thead class="bg-slate-50 text-xs text-slate-500"><tr><th class="px-3 py-2 text-start">${t('colCode')}</th><th class="px-3 py-2 text-start">${t('colItem')}</th><th class="px-3 py-2 text-start">${t('unitCol')}</th><th class="px-3 py-2 text-start">Paid + Bonus</th><th class="px-3 py-2 text-start">${t('lblCost')}</th><th class="px-3 py-2 text-start">${t('totalCol')}</th><th class="px-3 py-2 text-start">${t('expiryLabel')}</th><th class="px-3 py-2 text-start">${t('colActions')}</th></tr></thead><tbody>${draftRowsHtml}</tbody></table></div>` : ''}
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+            <table class="w-full text-start"><thead class="bg-slate-50 border-b border-slate-200 text-xs text-slate-500"><tr><th class="px-3 py-2 text-start">${t('dateLabel')}</th><th class="px-3 py-2 text-start">${t('supplierInvCol')}</th><th class="px-3 py-2 text-start">${t('colCode')}</th><th class="px-3 py-2 text-start">${t('colItem')}</th><th class="px-3 py-2 text-start">Paid + Bonus</th><th class="px-3 py-2 text-start">${t('lblCost')}</th><th class="px-3 py-2 text-start">WAC</th><th class="px-3 py-2 text-start">${t('expiryLabel')}</th><th class="px-3 py-2 text-start">${t('colActions')}</th></tr></thead><tbody>${invRows}</tbody></table>
+          </div>`;
+      }
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 class="text-xl font-extrabold text-slate-900">${t('accTitle')}</h2><p class="text-sm text-slate-500">${t('accDesc')}</p></div>
+            <div class="flex gap-1 bg-white p-1 rounded-xl border border-slate-200">
+              <button onclick="state.accTab='catalog';renderApp();" class="px-3.5 py-1.5 rounded-lg text-xs font-bold ${state.accTab === 'catalog' ? 'bg-brand-600 text-white' : 'text-slate-600'}">${t('tabCatalog')}</button>
+              <button onclick="state.accTab='invoices';renderApp();" class="px-3.5 py-1.5 rounded-lg text-xs font-bold ${state.accTab === 'invoices' ? 'bg-brand-600 text-white' : 'text-slate-600'}">${t('tabInvoices')}</button>
+            </div>
+          </div>
+          ${bodyHtml}
+        </div>`;
+    }
+
+    function addNurseDraftLine() {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const code = (document.getElementById('nCode')?.value || state.selectedNurseCode || '').trim().toUpperCase();
+      const item = getItem(code);
+      if (!item) return showToast(t('toastError'), 'error');
+      const qtyDoses = Math.max(0.1, parseFloat(document.getElementById('nQty')?.value) || 0);
+      const st = getStock(item);
+      if (qtyDoses > st.availPacks) return showToast(t('toastError'), 'error');
+      const docVal = (document.getElementById('nDoctor')?.value || state.nurseDoctor || '').trim();
+      const nurseVal = (document.getElementById('nNurse')?.value || state.nurseName || '').trim();
+      const expDays = daysUntil(item.expiry);
+      if (expDays <= 0) showToast(t('alertExpired'), 'error');
+      else if (expDays <= 30) showToast(`${t('alertExpiringSoon')} (${item.expiry})`, 'warning');
+      state.nurseDraftLines.push({ code: item.code, name: item.name, unit: item.packUnit, qtyDoses, doctor: docVal, nurseName: nurseVal, expiry: item.expiry });
+      saveState(); renderApp();
+    }
+
+    function removeNurseDraftLine(idx) { state.nurseDraftLines.splice(idx, 1); saveState(); renderApp(); }
+
+    function postNursePatientLogs() {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const patientId = (document.getElementById('nPatient')?.value || state.nursePatientId || '').trim();
+      const date = document.getElementById('nDate')?.value || state.nurseDate || TODAY_STR;
+      const type = document.getElementById('nType')?.value || state.nurseType || 'patient';
+      const notes = (document.getElementById('nNotes')?.value || state.nurseNotes || '').trim();
+      const lines = state.nurseDraftLines || [];
+      if (!patientId || !lines.length) return showToast(t('toastError'), 'error');
+      const fallbackDoc = (document.getElementById('nDoctor')?.value || state.nurseDoctor || '').trim();
+      const fallbackNurse = (document.getElementById('nNurse')?.value || state.nurseName || '').trim();
+      lines.forEach(l => {
+        const doc = l.doctor || fallbackDoc;
+        const nrs = l.nurseName || fallbackNurse;
+        state.consumptionLogs.unshift({ id: state.nextLogId++, date, dept: state.dept, patientId, code: l.code, qtyDoses: l.qtyDoses, type, doctor: doc, nurseName: nrs, notes });
+        logActivity('nurse', type === 'wastage' ? 'WASTAGE_ADD' : 'CONSUME_ADD', state.dept, `Patient ${patientId} | Dr:${doc || '-'} | Nurse:${nrs || '-'} | ${l.code} | ${l.qtyDoses} ${l.unit}`);
+      });
+      ensureStaffSaved(fallbackDoc, fallbackNurse);
+      state.nurseDraftLines = [];
+      saveState(); showToast(t('toastSaved'), 'success'); renderApp();
+    }
+
+    function openNurseEdit(id) {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const log = state.consumptionLogs.find(l => l.id === id);
+      if (!log) return;
+      const item = getItem(log.code);
+      document.getElementById('neLogId').value = log.id;
+      document.getElementById('neInfo').textContent = `${deptLabel(log.dept)} • ${log.code} — ${item ? item.name : ''}`;
+      document.getElementById('nePatientId').value = log.patientId;
+      document.getElementById('neDate').value = log.date;
+      document.getElementById('neQty').value = log.qtyDoses;
+      document.getElementById('neDoctor').value = log.doctor || '';
+      document.getElementById('neNurse').value = log.nurseName || '';
+      document.getElementById('neNotes').value = log.notes || '';
+      document.getElementById('nurseEditModal').classList.remove('hidden');
+    }
+
+    function closeNurseEditModal() { document.getElementById('nurseEditModal').classList.add('hidden'); }
+
+    function submitNurseEdit(e) {
+      e.preventDefault();
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const id = parseInt(document.getElementById('neLogId').value, 10);
+      const log = state.consumptionLogs.find(l => l.id === id);
+      if (!log) return;
+      const patientId = document.getElementById('nePatientId').value.trim();
+      const date = document.getElementById('neDate').value || log.date;
+      const qtyDoses = Math.max(0.1, parseFloat(document.getElementById('neQty').value) || log.qtyDoses);
+      const doctor = document.getElementById('neDoctor').value.trim();
+      const nurseName = document.getElementById('neNurse').value.trim();
+      const notes = document.getElementById('neNotes').value.trim();
+      const item = getItem(log.code);
+      if (item && qtyDoses > getStock(item).availDoses + Number(log.qtyDoses || 0)) return showToast(t('toastError'), 'error');
+      ensureStaffSaved(doctor, nurseName);
+      Object.assign(log, { patientId, date, qtyDoses, doctor, nurseName, notes });
+      logActivity('nurse', 'CONSUME_EDIT', log.dept, `${log.code}: ${patientId}/${qtyDoses}`);
+      saveState(); closeNurseEditModal(); showToast(t('toastSaved'), 'success'); renderApp();
+    }
+
+    function deleteNurseLog(id) {
+      if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      const log = state.consumptionLogs.find(l => l.id === id);
+      state.consumptionLogs = state.consumptionLogs.filter(l => l.id !== id);
+      if (log) logActivity('nurse', 'CONSUME_DELETE', log.dept, `Deleted ${log.code} | ${log.patientId} | ${log.qtyDoses}`);
+      saveState(); showToast(t('toastDeleted'), 'warning'); renderApp();
+    }
+
+    function ensureStaffSaved(doc, nurse) {
+      state.doctorsList = state.doctorsList || [];
+      state.nursesList = state.nursesList || [];
+      if (doc && !state.doctorsList.includes(doc)) state.doctorsList.unshift(doc);
+      if (nurse && !state.nursesList.includes(nurse)) state.nursesList.unshift(nurse);
+    }
+
+    function addStaffPrompt(kind) {
+      const val = prompt(kind === 'doctor' ? (state.lang === 'ar' ? 'أدخل اسم الدكتور الجديد:' : 'Enter new doctor name:') : (state.lang === 'ar' ? 'أدخل اسم الممرضة الجديدة:' : 'Enter new nurse name:'));
+      if (!val || !val.trim()) return;
+      const clean = val.trim();
+      if (kind === 'doctor') {
+        state.doctorsList = state.doctorsList || [];
+        if (!state.doctorsList.includes(clean)) state.doctorsList.unshift(clean);
+        state.nurseDoctor = clean;
+      } else {
+        state.nursesList = state.nursesList || [];
+        if (!state.nursesList.includes(clean)) state.nursesList.unshift(clean);
+        state.nurseName = clean;
+      }
+      saveState(); renderApp(); showToast(t('toastSaved'), 'success');
+    }
+
+    function setRetailPrice(code, val) { state.retailPrices = state.retailPrices || {}; state.retailPrices[code] = Math.max(0, parseFloat(val) || 0); saveState(); renderApp(); }
+
+    function printPatientReceipt() {
+      const pid = (document.getElementById('nPatient')?.value || state.nursePatientId || '').trim();
+      const targetLogs = pid ? state.consumptionLogs.filter(l => l.patientId.toLowerCase() === pid.toLowerCase()) : state.consumptionLogs.filter(l => l.dept === state.dept);
+      const area = document.getElementById('reportPrintArea');
+      area.setAttribute('dir', document.documentElement.dir || 'rtl');
+      const rows = targetLogs.map(l => {
+        const item = getItem(l.code);
+        return `<tr><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;">${l.date}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;">${deptLabel(l.dept)}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;">${l.code} — ${item ? item.name : ''}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;">${l.qtyDoses} ${item ? item.packUnit : ''}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;">${l.doctor || '-'}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;">${l.nurseName || '-'}</td></tr>`;
+      }).join('');
+      area.innerHTML = `<div style="font-family:inherit;color:#0f172a;"><div style="display:flex;justify-content:space-between;border-bottom:2px solid #0d9488;padding-bottom:8px;margin-bottom:12px;"><div><div style="font-size:17px;font-weight:800;">Vitamin Medical Center — Patient Dispense Receipt</div><div style="font-size:12px;color:#0f766e;font-weight:700;">Patient File ID: ${pid || 'ALL (' + deptLabel(state.dept) + ')'}</div></div><div style="font-size:11px;">Date: ${TODAY_STR}</div></div><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="border:1px solid #cbd5e1;padding:6px;background:#f8fafc;font-size:11px;">Date</th><th style="border:1px solid #cbd5e1;padding:6px;background:#f8fafc;font-size:11px;">Dept</th><th style="border:1px solid #cbd5e1;padding:6px;background:#f8fafc;font-size:11px;">Item</th><th style="border:1px solid #cbd5e1;padding:6px;background:#f8fafc;font-size:11px;">Qty</th><th style="border:1px solid #cbd5e1;padding:6px;background:#f8fafc;font-size:11px;">Doctor</th><th style="border:1px solid #cbd5e1;padding:6px;background:#f8fafc;font-size:11px;">Nurse</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      area.classList.remove('hidden'); document.body.classList.add('print-report'); document.body.classList.remove('print-barcode'); window.print();
+      setTimeout(() => { document.body.classList.remove('print-report'); area.classList.add('hidden'); }, 500);
+    }
+
+    function renderPrintableInvoiceHTML(title, supplier, invNum, date, itemsList, isDraft) {
+      const totalPaidQty = itemsList.reduce((s, v) => s + Number(v.paidQty || 0), 0);
+      const totalBonusQty = itemsList.reduce((s, v) => s + Number(v.bonusQty || 0), 0);
+      const grandTotal = itemsList.reduce((s, v) => s + (Number(v.paidQty || 0) * Number(v.unitPrice || 0)), 0);
+      const rows = itemsList.map((v, idx) => `<tr><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;text-align:center;">${idx + 1}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;font-family:monospace;font-weight:700;">${v.code}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;font-weight:700;">${v.name}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;">${v.unit || '-'}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;text-align:center;">${v.paidQty}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;text-align:center;color:#047857;font-weight:700;">${v.bonusQty}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;font-family:monospace;">${Number(v.unitPrice).toFixed(2)}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;font-family:monospace;font-weight:700;">${(Number(v.paidQty || 0) * Number(v.unitPrice || 0)).toFixed(2)}</td><td style="border:1px solid #e2e8f0;padding:5px;font-size:11px;">${v.expiry || '-'}</td></tr>`).join('');
+      return `<div style="font-family:inherit;color:#0f172a;"><div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0d9488;padding-bottom:10px;margin-bottom:14px;"><div><div style="font-size:18px;font-weight:800;">Vitamin Medical Center — Abu Dhabi</div><div style="font-size:13px;font-weight:700;color:#0f766e;">${title}</div></div><div style="font-size:11px;text-align:end;"><div><strong>Invoice #:</strong> ${invNum || '-'}</div><div><strong>Supplier:</strong> ${supplier || '-'}</div><div><strong>Date:</strong> ${date || TODAY_STR}</div><div><strong>Status:</strong> ${isDraft ? 'DRAFT' : 'POSTED'}</div></div></div><table style="width:100%;border-collapse:collapse;"><thead><tr style="background:#f8fafc;"><th style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">#</th><th style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Code</th><th style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Item</th><th style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Unit</th><th style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Paid Qty</th><th style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Bonus</th><th style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Unit Price</th><th style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Total (AED)</th><th style="border:1px solid #cbd5e1;padding:6px;font-size:11px;">Expiry</th></tr></thead><tbody>${rows}</tbody><tfoot><tr style="font-weight:800;background:#f0fdfa;"><td colspan="4" style="border:1px solid #cbd5e1;padding:6px;text-align:end;">Grand Total</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">${totalPaidQty}</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:center;color:#047857;">${totalBonusQty}</td><td style="border:1px solid #cbd5e1;padding:6px;"></td><td style="border:1px solid #cbd5e1;padding:6px;font-family:monospace;color:#0f766e;">${grandTotal.toFixed(2)} AED</td><td style="border:1px solid #cbd5e1;padding:6px;"></td></tr></tfoot></table></div>`;
+    }
+
+    function printDraftInvoiceForVerification() {
+      const draft = state.invoiceDraftLines || [];
+      if (!draft.length) return showToast(state.lang === 'ar' ? 'أضف أصنافاً للمسودة أولاً قبل الطباعة.' : 'Add items to the draft invoice first.', 'warning');
+      const area = document.getElementById('reportPrintArea');
+      area.setAttribute('dir', document.documentElement.dir || 'rtl');
+      area.innerHTML = renderPrintableInvoiceHTML(state.lang === 'ar' ? 'مسودة فاتورة وارد للمطابقة' : 'Draft Incoming Invoice', state.invoiceSupplier, state.invoiceNumber, state.invoiceDate, draft, true);
+      area.classList.remove('hidden'); document.body.classList.add('print-report'); document.body.classList.remove('print-barcode'); window.print();
+      setTimeout(() => { document.body.classList.remove('print-report'); area.classList.add('hidden'); }, 500);
+    }
+
+    function printInvoiceByNumber() {
+      const invNum = prompt(state.lang === 'ar' ? 'أدخل رقم الفاتورة للطباعة والمطابقة:' : 'Enter Invoice Number to print:', state.invoiceNumber || '');
+      if (!invNum || !invNum.trim()) return;
+      const list = state.invoices.filter(v => String(v.invoiceNumber || '').trim().toLowerCase() === invNum.trim().toLowerCase());
+      if (!list.length) return showToast(state.lang === 'ar' ? 'لا توجد فاتورة مرحّلة بهذا الرقم.' : 'No posted invoice found with this number.', 'error');
+      const mapped = list.map(v => ({ ...v, unit: getItem(v.code)?.packUnit || '-' }));
+      const area = document.getElementById('reportPrintArea');
+      area.setAttribute('dir', document.documentElement.dir || 'rtl');
+      area.innerHTML = renderPrintableInvoiceHTML(state.lang === 'ar' ? 'فاتورة وارد مرحّلة' : 'Posted Supplier Invoice', list[0].supplier, list[0].invoiceNumber, list[0].date, mapped, false);
+      area.classList.remove('hidden'); document.body.classList.add('print-report'); document.body.classList.remove('print-barcode'); window.print();
+      setTimeout(() => { document.body.classList.remove('print-report'); area.classList.add('hidden'); }, 500);
+    }
+
+    function renderNurseView() {
+      const dis = state.monthLocked ? 'disabled opacity-50 cursor-not-allowed' : '';
+      const depts = [['facial', t('deptFacial')], ['derma', t('deptDerma')], ['iv', t('deptIV')], ['retail', t('deptRetail')]];
+      const logs = state.consumptionLogs.filter(l => l.dept === state.dept);
+      const patientsToday = logs.filter(l => l.date === TODAY_STR).length;
+      const totalUsed = logs.reduce((s, l) => s + Number(l.qtyDoses || 0), 0);
+      const wastageCount = logs.filter(l => l.type === 'wastage').length;
+      const rows = logs.map(l => {
+        const item = getItem(l.code);
+        return `<tr class="border-b border-slate-100 text-xs hover:bg-slate-50"><td class="px-3 py-2.5 font-mono">${l.date}</td><td class="px-3 py-2.5 font-mono font-bold">${l.patientId}</td><td class="px-3 py-2.5"><span class="font-mono font-bold text-brand-700">${l.code}</span> — ${item ? item.name : ''}</td><td class="px-3 py-2.5 text-slate-600">${l.doctor || '-'} / ${l.nurseName || '-'}</td><td class="px-3 py-2.5 font-extrabold text-brand-700">${l.qtyDoses} ${item ? item.doseUnit : ''}</td><td class="px-3 py-2.5">${l.type === 'wastage' ? t('typeWastage') : t('typePatient')}</td><td class="px-3 py-2.5 whitespace-nowrap"><div class="flex gap-1"><button onclick="openNurseEdit(${l.id})" ${dis} class="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 hover:bg-brand-100 font-bold">${t('btnEdit')}</button><button onclick="deleteNurseLog(${l.id})" ${dis} class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold">${t('btnDelete')}</button></div></td></tr>`;
+      }).join('');
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 class="text-xl font-extrabold text-slate-900">${t('nurseTitle')}</h2><p class="text-sm text-slate-500">${t('nurseDesc')}</p></div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="printPatientReceipt()" class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">${t('printReceiptBtn')}</button>
+              <div class="flex gap-1 bg-white p-1 rounded-xl border border-slate-200">${depts.map(([k, l]) => `<button onclick="state.dept='${k}';renderApp();" class="px-3.5 py-1.5 rounded-lg text-xs font-bold ${state.dept === k ? 'bg-brand-600 text-white' : 'text-slate-600'}">${l}</button>`).join('')}</div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-xs text-slate-500">${t('kpiPatientsToday')}</div><div class="text-2xl font-extrabold text-slate-900 mt-1">${patientsToday}</div></div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-xs text-slate-500">${t('kpiTotalUsed')}</div><div class="text-2xl font-extrabold text-brand-700 mt-1">${totalUsed.toFixed(1)}</div></div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-xs text-slate-500">${t('kpiWastage')}</div><div class="text-2xl font-extrabold text-rose-600 mt-1">${wastageCount}</div></div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4 text-xs">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div><label class="block font-bold mb-1">${t('patientIdLabel')}</label><input id="nPatient" value="${state.nursePatientId || ''}" oninput="state.nursePatientId=this.value;saveState();" placeholder="VMC-1099" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" /></div>
+              <div><label class="block font-bold mb-1">${t('doctorLabel')}</label><div class="flex gap-1"><select id="nDoctor" onchange="state.nurseDoctor=this.value;saveState();" class="flex-1 px-2.5 py-2 rounded-xl border border-slate-200 font-bold bg-white"><option value="">${t('chooseOption')}</option>${(state.doctorsList || []).map(d => `<option value="${d}" ${state.nurseDoctor === d ? 'selected' : ''}>${d}</option>`).join('')}</select><button type="button" onclick="addStaffPrompt('doctor')" class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-extrabold text-slate-700">+</button></div></div>
+              <div><label class="block font-bold mb-1">${t('nurseLabel')}</label><div class="flex gap-1"><select id="nNurse" onchange="state.nurseName=this.value;saveState();" class="flex-1 px-2.5 py-2 rounded-xl border border-slate-200 font-bold bg-white"><option value="">${t('chooseOption')}</option>${(state.nursesList || []).map(n => `<option value="${n}" ${state.nurseName === n ? 'selected' : ''}>${n}</option>`).join('')}</select><button type="button" onclick="addStaffPrompt('nurse')" class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-extrabold text-slate-700">+</button></div></div>
+              <div><label class="block font-bold mb-1">${t('dateLabel')}</label><input id="nDate" type="date" value="${state.nurseDate || TODAY_STR}" onchange="state.nurseDate=this.value;saveState();" class="w-full px-3 py-2 rounded-xl border border-slate-200" /></div>
+              <div><label class="block font-bold mb-1">${t('typeLabel')}</label><select id="nType" onchange="state.nurseType=this.value;saveState();" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold bg-white"><option value="patient" ${(state.nurseType || 'patient') === 'patient' ? 'selected' : ''}>${t('typePatient')}</option><option value="wastage" ${state.nurseType === 'wastage' ? 'selected' : ''}>${t('typeWastage')}</option></select></div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
+              <div class="lg:col-span-3 space-y-1.5"><label class="block font-bold">${t('colItem')}</label><input id="nurseSearchInput" type="text" value="${state.nurseSearchQuery}" oninput="onNurseSearchInput(this.value)" placeholder="${t('nurseSearchPlaceholder')}" class="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold bg-slate-50" /><select id="nCode" onchange="state.selectedNurseCode=this.value;" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold bg-white">${filterPickerItems(state.nurseSearchQuery).map(i => `<option value="${i.code}" ${state.selectedNurseCode === i.code ? 'selected' : ''}>${i.code} — ${i.name} (${i.packUnit} • ${getStock(i).availPacks.toFixed(1)})</option>`).join('')}</select></div>
+              <div><label class="block font-bold mb-1">${t('qtyDoseLabel')} (${t('sameUnitHint')})</label><input id="nQty" type="number" step="any" min="0.1" value="1" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-bold text-brand-700" /></div>
+              <div class="lg:col-span-2 flex items-end gap-2"><button type="button" onclick="addNurseDraftLine()" ${dis} class="flex-1 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold">${t('addPatientItemBtn')}</button><button type="button" onclick="postNursePatientLogs()" ${dis} class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold">${t('btnRecordUsage')}</button></div>
+            </div>
+            <input id="nNotes" value="${state.nurseNotes || ''}" oninput="state.nurseNotes=this.value;saveState();" placeholder="${t('notesLabel')}" class="w-full px-3 py-2 rounded-xl border border-slate-200" />
+            ${(state.nurseDraftLines || []).length ? `<div class="overflow-x-auto border border-slate-200 rounded-xl"><table class="w-full text-start"><thead class="bg-slate-50 text-xs text-slate-500"><tr><th class="px-3 py-2 text-start">${t('colCode')}</th><th class="px-3 py-2 text-start">${t('colItem')}</th><th class="px-3 py-2 text-start">${t('unitCol')}</th><th class="px-3 py-2 text-start">${t('qtyDoseLabel')}</th><th class="px-3 py-2 text-start">${t('doctorNurseShort')}</th><th class="px-3 py-2 text-start">${t('colActions')}</th></tr></thead><tbody>${state.nurseDraftLines.map((l, idx) => `<tr class="border-b border-slate-100 text-xs"><td class="px-3 py-2 font-mono font-bold text-brand-700">${l.code}</td><td class="px-3 py-2 font-bold">${l.name}</td><td class="px-3 py-2">${l.unit}</td><td class="px-3 py-2 font-bold text-brand-700">${l.qtyDoses} ${l.unit}</td><td class="px-3 py-2 text-slate-600">${l.doctor || '-'} / ${l.nurseName || '-'}</td><td class="px-3 py-2"><button type="button" onclick="removeNurseDraftLine(${idx})" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold">${t('btnDelete')}</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+            <table class="w-full text-start"><thead class="bg-slate-50 border-b border-slate-200 text-xs text-slate-500"><tr><th class="px-3 py-2 text-start">${t('dateLabel')}</th><th class="px-3 py-2 text-start">${t('patientIdLabel')}</th><th class="px-3 py-2 text-start">${t('colItem')}</th><th class="px-3 py-2 text-start">${t('doctorNurseShort')}</th><th class="px-3 py-2 text-start">${t('qtyDoseLabel')}</th><th class="px-3 py-2 text-start">${t('typeLabel')}</th><th class="px-3 py-2 text-start">${t('colActions')}</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="py-8 text-center text-slate-400">No logs</td></tr>`}</tbody></table>
+          </div>
+        </div>`;
+    }
+
+    function copyAlertSummary() {
+      const expiring = state.items.filter(i => daysUntil(i.expiry) <= 30);
+      const low = state.items.filter(i => getStock(i).availPacks <= 2);
+      const text = ['Vitamin Medical Center — GM Alert Summary', `Expiring <= 30d: ${expiring.length}`, `Low stock <= 2 packs: ${low.length}`, ...expiring.slice(0, 5).map(i => `- [EXP] ${i.code} ${i.name} (${i.expiry})`), ...low.slice(0, 5).map(i => `- [LOW] ${i.code} ${i.name} (${getStock(i).availPacks.toFixed(1)} packs)`)].join('\n');
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      showToast(t('toastExported'), 'success');
+    }
+
+    function updateActualCount(code, val) {
+      const item = getItem(code);
+      if (!item) return;
+      item.actualCountPacks = Math.max(0, parseFloat(val) || 0);
+      logActivity('gm', 'AUDIT_COUNT', '-', `${code} actual = ${item.actualCountPacks}`);
+      saveState(); renderApp();
+    }
+
+    function toggleMonthLock() {
+      state.monthLocked = !state.monthLocked;
+      logActivity('gm', state.monthLocked ? 'MONTH_LOCK' : 'MONTH_UNLOCK', '-', `Period -> ${state.monthLocked ? 'LOCKED' : 'OPEN'}`);
+      saveState(); applyLang(); renderApp(); showToast(t('toastSaved'), 'warning');
+    }
+
+    function saveRolePins(e) {
+      e.preventDefault();
+      if (state.session && state.session.role !== 'gm') return showToast(state.lang === 'ar' ? 'صلاحية المدير العام فقط.' : 'General Manager only.', 'error');
+      const newPins = {
+        accountant: (document.getElementById('pin-accountant')?.value || '').trim(),
+        gm: (document.getElementById('pin-gm')?.value || '').trim(),
+        facial: (document.getElementById('pin-facial')?.value || '').trim(),
+        derma: (document.getElementById('pin-derma')?.value || '').trim(),
+        iv: (document.getElementById('pin-iv')?.value || '').trim(),
+        retail: (document.getElementById('pin-retail')?.value || '').trim()
+      };
+      const vals = Object.values(newPins);
+      if (vals.some(v => v.length < 4)) return showToast(state.lang === 'ar' ? 'يجب أن يكون كل رقم سري 4 أرقام/أحرف على الأقل.' : 'Each PIN must be at least 4 characters.', 'error');
+      if (new Set(vals).size !== vals.length) return showToast(state.lang === 'ar' ? 'لا يمكن تكرار نفس الرقم السري لأكثر من قسم.' : 'Duplicate PINs are not allowed.', 'error');
+      state.rolePins = newPins;
+      if (state.session && state.session.role === 'gm') state.session.pin = newPins.gm;
+      logActivity('gm', 'PINS_UPDATED', '-', 'Updated department access PINs');
+      saveState(); showToast(t('toastSaved'), 'success'); renderApp();
+    }
+
+    function renderGMView() {
+      let totalValue = 0; const expiring = []; const low = [];
+      state.items.forEach(i => {
+        const st = getStock(i);
+        totalValue += st.availPacks * Number(i.costPerPack || 0);
+        if (daysUntil(i.expiry) <= 30) expiring.push(i);
+        if (st.availPacks <= 2) low.push(i);
+      });
+      const gmQ = (state.gmSearchQuery || '').trim().toLowerCase();
+      const gmFiltered = state.items.filter(i => !gmQ || i.code.toLowerCase().includes(gmQ) || i.name.toLowerCase().includes(gmQ) || String(i.batch || '').toLowerCase().includes(gmQ));
+      let reconGrandTotal = 0;
+      const reconRows = gmFiltered.map(i => {
+        const st = getStock(i), actual = Number(i.actualCountPacks || 0), diff = Number((actual - st.availPacks).toFixed(2)), price = Number(i.costPerPack || 0), itemVal = st.availPacks * price;
+        reconGrandTotal += itemVal;
+        const badge = Math.abs(diff) < 0.01 ? `<span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">${t('matchOk')}</span>` : diff < 0 ? `<span class="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-bold">${t('shortage')}</span>` : `<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 font-bold">${t('surplus')}</span>`;
+        return `<tr class="border-b border-slate-100 text-xs"><td class="px-3 py-2 font-mono font-bold text-brand-700">${i.code}</td><td class="px-3 py-2 font-bold">${i.name}</td><td class="px-3 py-2 font-mono">${st.availPacks.toFixed(2)}</td><td class="px-3 py-2 font-mono">${price.toFixed(2)}</td><td class="px-3 py-2 font-mono font-bold text-slate-900">${itemVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td><td class="px-3 py-2"><input type="number" step="any" min="0" value="${actual}" onchange="updateActualCount('${i.code}', this.value)" class="w-24 px-2 py-1 rounded-lg border border-slate-200 font-mono font-bold" /></td><td class="px-3 py-2 font-mono font-bold ${diff < 0 ? 'text-rose-700' : diff > 0 ? 'text-amber-700' : 'text-emerald-700'}">${diff}</td><td class="px-3 py-2">${badge}</td></tr>`;
+      }).join('');
+
+      const rItems = state.items.filter(i => i.category === 'retail' || i.code.startsWith('R'));
+      const pool = rItems.length ? rItems : state.items;
+      const target = pool.find(i => i.code === state.selectedRetailCode) || pool[0];
+      const sell = target ? Number((state.retailPrices || {})[target.code] ?? (Number(target.costPerPack) * 1.4)) : 0;
+      const margin = target ? sell - Number(target.costPerPack || 0) : 0;
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 class="text-xl font-extrabold text-slate-900">${t('gmTitle')}</h2><p class="text-sm text-slate-500">${t('gmDesc')}</p></div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="copyAlertSummary()" class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700">${t('btnCopySummary')}</button>
+              <button onclick="toggleMonthLock()" class="px-4 py-2 rounded-xl ${state.monthLocked ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white'} text-xs font-bold">${state.monthLocked ? t('btnUnlockMonth') : t('btnLockMonth')}</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-xs text-slate-500">${t('kpiInvValue')}</div><div class="text-xl font-extrabold text-slate-900 mt-1">${totalValue.toLocaleString('en-US', { maximumFractionDigits: 0 })}</div></div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-xs text-slate-500">${t('kpiTotalItems')}</div><div class="text-xl font-extrabold text-brand-700 mt-1">${state.items.length}</div></div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-xs text-slate-500">${t('kpiExpiring')}</div><div class="text-xl font-extrabold text-rose-600 mt-1">${expiring.length}</div></div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4"><div class="text-xs text-slate-500">${t('kpiLow')}</div><div class="text-xl font-extrabold text-amber-600 mt-1">${low.length}</div></div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="font-extrabold text-slate-900">${t('retailMarginTitle')}</div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${target ? `<select onchange="state.selectedRetailCode=this.value;saveState();renderApp();" class="px-3 py-1.5 rounded-xl border border-slate-200 font-bold bg-white">${pool.map(i => `<option value="${i.code}" ${i.code === target.code ? 'selected' : ''}>${i.code} — ${i.name} (WAC: ${Number(i.costPerPack).toFixed(2)})</option>`).join('')}</select><input type="number" step="any" min="0" value="${sell.toFixed(2)}" onchange="setRetailPrice('${target.code}', this.value)" class="w-28 px-2.5 py-1.5 rounded-xl border border-slate-200 font-mono font-bold" /><span class="font-bold text-emerald-700">${t('profitLabel')} ${margin.toFixed(2)} AED</span>` : `<span class="text-slate-400">${t('addItemFirst')}</span>`}
+            </div>
+          </div>
+          <form onsubmit="saveRolePins(event)" class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2"><div><div class="text-sm font-extrabold text-slate-900">${t('pinMgmtTitle')}</div><div class="text-slate-500">${t('pinMgmtDesc')}</div></div><button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold">${t('btnSavePins')}</button></div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              ${[['accountant', t('roleAccountant'), '1111'], ['gm', t('roleGM'), '9999'], ['facial', t('deptFacial'), '2101'], ['derma', t('deptDerma'), '2201'], ['iv', t('deptIV'), '2301'], ['retail', t('deptRetail'), '2401']].map(([k, lbl, def]) => `<div><label class="block font-bold text-slate-600 mb-1">${lbl}</label><input id="pin-${k}" type="text" required value="${state.rolePins?.[k] || def}" class="w-full px-3 py-1.5 rounded-xl border border-slate-200 font-mono font-bold" /></div>`).join('')}
+            </div>
+          </form>
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">
+            <div class="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3"><span class="text-sm font-extrabold text-slate-900">${t('reconTitle')}</span><input id="gmSearchInput" type="text" value="${state.gmSearchQuery}" oninput="state.gmSearchQuery=this.value;renderApp();" placeholder="${t('gmSearchPlaceholder')}" class="w-full sm:w-80 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold" /></div>
+            <table class="w-full text-start"><thead class="bg-slate-50 border-b border-slate-200 text-xs text-slate-500"><tr><th class="px-3 py-2 text-start">${t('colCode')}</th><th class="px-3 py-2 text-start">${t('colItem')}</th><th class="px-3 py-2 text-start">${t('colSys')}</th><th class="px-3 py-2 text-start">${t('colUnitPrice')}</th><th class="px-3 py-2 text-start">${t('colItemValue')}</th><th class="px-3 py-2 text-start">${t('colActual')}</th><th class="px-3 py-2 text-start">${t('colDiff')}</th><th class="px-3 py-2 text-start">${t('colStatus')}</th></tr></thead><tbody>${reconRows || `<tr><td colspan="8" class="py-8 text-center text-slate-400">No items</td></tr>`}</tbody><tfoot><tr class="bg-brand-50 border-t-2 border-brand-600 text-xs font-extrabold text-slate-900"><td colspan="4" class="px-3 py-2.5 text-end">${t('grandTotalLabel')}</td><td class="px-3 py-2.5 font-mono text-brand-700">${reconGrandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} AED</td><td colspan="3"></td></tr></tfoot></table>
+          </div>
+        </div>`;
+    }
+
+    function setPeriodPreset(preset) {
+      state.periodPreset = preset;
+      const base = new Date(TODAY_STR + 'T00:00:00');
+      if (preset === 'all') { state.dateFrom = ''; state.dateTo = ''; }
+      else if (preset === 'monthly') { state.dateTo = TODAY_STR; state.dateFrom = new Date(base.getFullYear(), base.getMonth(), 1).toISOString().slice(0, 10); }
+      else if (preset === 'quarterly') { state.dateTo = TODAY_STR; state.dateFrom = new Date(base.getFullYear(), base.getMonth() - 2, 1).toISOString().slice(0, 10); }
+      else if (preset === 'yearly') { state.dateTo = TODAY_STR; state.dateFrom = new Date(base.getFullYear(), 0, 1).toISOString().slice(0, 10); }
+      saveState(); renderApp();
+    }
+
+    function inDateRange(dateStr) {
+      if (!dateStr) return true;
+      if (state.dateFrom && dateStr < state.dateFrom) return false;
+      if (state.dateTo && dateStr > state.dateTo) return false;
+      return true;
+    }
+
+    function computeReconRows() {
+      let grandTotalValue = 0;
+      const rows = state.items.map(i => {
+        const conv = Number(i.convFactor || 1), opening = Number(i.openingPacks || 0), incoming = Number(i.purchasedPacks || 0);
+        const consumedPacks = state.consumptionLogs.filter(l => l.code === i.code && inDateRange(l.date)).reduce((s, l) => s + Number(l.qtyDoses || 0), 0) / conv;
+        const currentBalance = Math.max(0, opening + incoming - consumedPacks);
+        const price = Number(i.costPerPack || 0), totalValue = currentBalance * price, actual = Number(i.actualCountPacks ?? currentBalance);
+        grandTotalValue += totalValue;
+        return { code: i.code, name: i.name, unit: `${i.packUnit} (${conv} ${i.doseUnit})`, opening, incoming, consumed: consumedPacks, currentBalance, price, totalValue, actual, variance: Number((actual - currentBalance).toFixed(2)) };
+      });
+      return { rows, grandTotalValue };
+    }
+
+    function buildReportData(key) {
+      if (key === 'items') {
+        return { title: t('repItems'), headers: [t('colCode'), t('colItem'), t('colCategory'), t('colUnits'), t('colBalance'), t('colUnitPrice'), t('colExpiry')], rows: state.items.map(i => [i.code, i.name, catLabel(i.category), `${i.packUnit} (${i.convFactor} ${i.doseUnit})`, getStock(i).availPacks.toFixed(2), Number(i.costPerPack || 0).toFixed(2), i.expiry]) };
+      }
+      if (key === 'invoices') {
+        return { title: t('repInvoices'), headers: [t('dateLabel'), t('colCode'), t('colItem'), 'Paid', 'Bonus', t('unitPriceLabel'), 'WAC', t('colExpiry')], rows: state.invoices.filter(v => inDateRange(v.date)).map(v => [v.date, v.code, v.name, v.paidQty, v.bonusQty, Number(v.unitPrice).toFixed(2), Number(v.wac).toFixed(2), v.expiry]) };
+      }
+      if (['facial', 'derma', 'iv', 'retail'].includes(key)) {
+        const titleMap = { facial: t('repFacial'), derma: t('repDerma'), iv: t('repIV'), retail: t('deptRetail') };
+        const filteredLogs = state.consumptionLogs.filter(l => l.dept === key && inDateRange(l.date) && (state.reportDoctorFilter === 'all' || (l.doctor || '') === state.reportDoctorFilter) && (state.reportNurseFilter === 'all' || (l.nurseName || '') === state.reportNurseFilter));
+        let totalQty = 0, grandTotalAED = 0;
+        const rows = filteredLogs.map(l => {
+          const item = getItem(l.code), qty = Number(l.qtyDoses || 0), unitPrice = item ? Number(item.costPerPack || 0) : 0, lineValue = qty * unitPrice;
+          totalQty += qty; grandTotalAED += lineValue;
+          return [l.date, l.dept.toUpperCase(), l.patientId, l.doctor || '-', l.nurseName || '-', l.code, item ? item.name : '', qty, unitPrice.toFixed(2), lineValue.toFixed(2), l.type === 'wastage' ? t('typeWastage') : t('typePatient'), l.notes || ''];
+        });
+        return { title: `${titleMap[key]} — ${t('totalPrefix')} ${totalQty.toFixed(1)} | ${grandTotalAED.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} AED`, isDept: true, totalQty, grandTotalValue: grandTotalAED, headers: [t('dateLabel'), 'Dept', t('patientIdLabel'), t('doctorShort'), t('nurseShort'), t('colCode'), t('colItem'), t('qtyDoseLabel'), t('colUnitPrice'), t('colLineValue'), t('typeLabel'), t('notesLabel')], rows };
+      }
+      const recon = computeReconRows();
+      return { title: t('repRecon'), isRecon: true, grandTotalValue: recon.grandTotalValue, headers: [t('colCode'), t('colItem'), t('colUnits'), t('colOpening'), t('colIncoming'), t('colConsumed'), t('colBalance'), t('colUnitPrice'), t('colItemValue'), t('colActual'), t('colDiff')], rows: recon.rows.map(r => [r.code, r.name, r.unit, r.opening.toFixed(2), r.incoming.toFixed(2), r.consumed.toFixed(2), r.currentBalance.toFixed(2), r.price.toFixed(2), r.totalValue.toFixed(2), r.actual.toFixed(2), r.variance.toFixed(2)]) };
+    }
+
+    function printReport(key) {
+      const ds = buildReportData(key);
+      const area = document.getElementById('reportPrintArea');
+      area.setAttribute('dir', document.documentElement.dir || 'rtl');
+      const ths = ds.headers.map(h => `<th style="border:1px solid #cbd5e1;padding:6px;background:#f8fafc;text-align:start;font-size:11px;">${h}</th>`).join('');
+      const trs = ds.rows.map(r => `<tr>${r.map(c => `<td style="border:1px solid #e2e8f0;padding:5px 6px;font-size:11px;">${String(c ?? '')}</td>`).join('')}</tr>`).join('');
+      area.innerHTML = `<div style="font-family:inherit;color:#0f172a;"><div style="display:flex;justify-content:space-between;border-bottom:2px solid #0d9488;padding-bottom:8px;margin-bottom:12px;"><div><div style="font-size:17px;font-weight:800;">Vitamin Medical Center — Abu Dhabi</div><div style="font-size:13px;font-weight:700;color:#0f766e;">${ds.title}</div></div><div style="font-size:11px;">Date: ${TODAY_STR} | Rows: ${ds.rows.length}</div></div><table style="width:100%;border-collapse:collapse;"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody>${ds.isRecon ? `<tfoot><tr style="background:#f0fdfa;font-weight:800;"><td colspan="8" style="border:1px solid #cbd5e1;padding:6px;text-align:end;">${t('grandTotalLabel')}</td><td style="border:1px solid #cbd5e1;padding:6px;">${ds.grandTotalValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} AED</td><td colspan="2" style="border:1px solid #cbd5e1;padding:6px;"></td></tr></tfoot>` : ds.isDept ? `<tfoot><tr style="background:#f0fdfa;font-weight:800;"><td colspan="7" style="border:1px solid #cbd5e1;padding:6px;text-align:end;">${t('grandTotalLabel')}</td><td style="border:1px solid #cbd5e1;padding:6px;">${ds.totalQty.toFixed(1)}</td><td style="border:1px solid #cbd5e1;padding:6px;">-</td><td style="border:1px solid #cbd5e1;padding:6px;color:#0f766e;">${ds.grandTotalValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} AED</td><td colspan="2" style="border:1px solid #cbd5e1;padding:6px;"></td></tr></tfoot>` : ''}</table></div>`;
+      logActivity('reports', 'PRINT_REPORT', '-', `Printed ${ds.title}`);
+      saveState(); area.classList.remove('hidden'); document.body.classList.add('print-report'); document.body.classList.remove('print-barcode'); window.print();
+      setTimeout(() => { document.body.classList.remove('print-report'); area.classList.add('hidden'); }, 500);
+    }
+
+    function downloadCsv(key) {
+      const ds = buildReportData(key);
+      const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const csv = '\uFEFF' + [ds.headers.map(esc).join(','), ...ds.rows.map(r => r.map(esc).join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `VMC_${key}_${TODAY_STR}.csv`; a.click(); URL.revokeObjectURL(url);
+      logActivity('reports', 'EXPORT_CSV', '-', `${key}.csv`); saveState(); showToast(t('toastExported'), 'success');
+    }
+
+    function exportExcel() {
+      const itemsDs = buildReportData('items'), invDs = buildReportData('invoices'), reconDs = buildReportData('recon');
+      if (typeof XLSX !== 'undefined') {
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([itemsDs.headers, ...itemsDs.rows]), 'Items');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([invDs.headers, ...invDs.rows]), 'Invoices');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([reconDs.headers, ...reconDs.rows]), 'Reconciliation');
+        XLSX.writeFile(wb, `VMC_Inventory_${TODAY_STR}.xlsx`);
+      } else downloadCsv('items');
+      logActivity('reports', 'EXPORT_EXCEL', '-', 'Exported VMC_Inventory.xlsx'); saveState(); showToast(t('toastExported'), 'success');
+    }
+
+    function exportHtmlSnapshot() {
+      const safeJson = JSON.stringify(state).replace(/</g, '\\u003c');
+      const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>VMC Snapshot ${TODAY_STR}</title><script id="vmc-data" type="application/json">${safeJson}<\/script></head><body><h3>Vitamin Medical Center Snapshot (${TODAY_STR})</h3><p>Items: ${state.items.length}</p></body></html>`;
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = `VMC_Snapshot_${TODAY_STR}.html`; a.click(); URL.revokeObjectURL(url);
+      logActivity('reports', 'EXPORT_HTML', '-', 'Exported HTML snapshot'); saveState(); showToast(t('toastExported'), 'success');
+    }
+
+    function openImportModal() { if (state.monthLocked) return showToast(t('toastLocked'), 'error'); document.getElementById('importModal').classList.remove('hidden'); }
+    function closeImportModal() { document.getElementById('importModal').classList.add('hidden'); }
+
+    function handleHtmlImport(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const doc = new DOMParser().parseFromString(String(reader.result), 'text/html');
+          const el = doc.getElementById('vmc-data');
+          if (!el) throw new Error('no data');
+          const imported = JSON.parse(el.textContent);
+          if (!Array.isArray(imported.items)) throw new Error('invalid');
+          state = { ...defaultState(), ...imported };
+          logActivity('reports', 'IMPORT_HTML', '-', file.name); saveState(); applyLang(); closeImportModal(); renderApp(); showToast(t('toastImported'), 'success');
+        } catch { showToast(t('toastError'), 'error'); }
+      };
+      reader.readAsText(file);
+    }
+
+    function handleExcelImport(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          let rows = [];
+          if (typeof XLSX !== 'undefined' && !file.name.toLowerCase().endsWith('.csv')) {
+            const wb = XLSX.read(new Uint8Array(reader.result), { type: 'array' });
+            rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+          } else {
+            const lines = String(reader.result).replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+            const headers = lines[0].split(',').map(h => h.replace(/^"|"$/g, '').trim());
+            rows = lines.slice(1).map(line => {
+              const vals = line.split(',').map(v => v.replace(/^"|"$/g, '').trim());
+              const obj = {}; headers.forEach((h, i) => { obj[h] = vals[i] ?? ''; });
+              return obj;
+            });
+          }
+          let count = 0;
+          rows.forEach(r => {
+            const code = String(r.Code || r.code || '').trim().toUpperCase();
+            const name = String(r.Name || r.Items || r.name || '').trim();
+            if (!code || !name) return;
+            const existing = getItem(code);
+            if (existing) {
+              existing.name = name;
+              if (r.Expiry) existing.expiry = String(r.Expiry);
+              if (r.Cost_AED) existing.costPerPack = parseFloat(r.Cost_AED) || existing.costPerPack;
+            } else {
+              state.items.unshift({ uid: state.nextUid++, code, name, category: inferCategory(code), packUnit: String(r.PackUnit || 'Box'), doseUnit: String(r.DoseUnit || 'ml'), convFactor: parseFloat(r.ConvFactor) || 10, openingPacks: 5, purchasedPacks: 0, bonusPacks: 0, costPerPack: parseFloat(r.Cost_AED) || 100, batch: `VMC-${code}`, expiry: String(r.Expiry || '2027-12-31'), actualCountPacks: 5 });
+            }
+            count++;
+          });
+          logActivity('reports', 'IMPORT_EXCEL', '-', `${count} items from ${file.name}`); saveState(); closeImportModal(); renderApp(); showToast(`${t('toastImported')} (${count})`, 'success');
+        } catch { showToast(t('toastError'), 'error'); }
+      };
+      if (file.name.toLowerCase().endsWith('.csv')) reader.readAsText(file); else reader.readAsArrayBuffer(file);
+    }
+
+    function renderReportsView() {
+      const cards = [['items', t('repItems'), state.items.length], ['invoices', t('repInvoices'), state.invoices.filter(v => inDateRange(v.date)).length], ['facial', t('repFacial'), state.consumptionLogs.filter(l => l.dept === 'facial' && inDateRange(l.date)).length], ['derma', t('repDerma'), state.consumptionLogs.filter(l => l.dept === 'derma' && inDateRange(l.date)).length], ['iv', t('repIV'), state.consumptionLogs.filter(l => l.dept === 'iv' && inDateRange(l.date)).length], ['retail', t('deptRetail'), state.consumptionLogs.filter(l => l.dept === 'retail' && inDateRange(l.date)).length], ['recon', t('repRecon'), state.items.length]];
+      const ds = buildReportData(state.selectedReport);
+      const previewRows = ds.rows.map(r => `<tr class="border-b border-slate-100 text-xs">${r.map(c => `<td class="px-3 py-2 whitespace-nowrap">${String(c ?? '')}</td>`).join('')}</tr>`).join('');
+      const grandTotalRow = ds.isRecon ? `<tr class="bg-brand-50 border-t-2 border-brand-600 text-xs font-extrabold text-slate-900"><td colspan="8" class="px-3 py-2.5 text-end">${t('grandTotalLabel')}</td><td class="px-3 py-2.5 font-mono text-brand-700">${ds.grandTotalValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} AED</td><td colspan="2"></td></tr>` : ds.isDept ? `<tr class="bg-brand-50 border-t-2 border-brand-600 text-xs font-extrabold text-slate-900"><td colspan="7" class="px-3 py-2.5 text-end">${t('grandTotalLabel')}</td><td class="px-3 py-2.5 font-mono">${ds.totalQty.toFixed(1)}</td><td class="px-3 py-2.5">-</td><td class="px-3 py-2.5 font-mono text-brand-700">${ds.grandTotalValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} AED</td><td colspan="2"></td></tr>` : '';
+      const presets = [['all', t('periodAll')], ['monthly', t('periodMonthly')], ['quarterly', t('periodQuarterly')], ['yearly', t('periodYearly')]];
+
+      return `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><h2 class="text-xl font-extrabold text-slate-900">${t('reportsTitle')}</h2><p class="text-sm text-slate-500">${t('reportsDesc')}</p></div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="exportExcel()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">${t('btnExportExcel')}</button>
+              <button onclick="exportHtmlSnapshot()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">${t('btnExportHtml')}</button>
+              <button onclick="openImportModal()" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold">${t('btnOpenImport')}</button>
+            </div>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex flex-wrap items-center gap-1.5">${presets.map(([k, lbl]) => `<button onclick="setPeriodPreset('${k}')" class="px-3 py-1.5 rounded-xl font-bold ${state.periodPreset === k ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${lbl}</button>`).join('')}</div>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="font-bold text-slate-600">${t('fromDateLabel')}</label><input type="date" value="${state.dateFrom}" onchange="state.dateFrom=this.value;state.periodPreset='custom';saveState();renderApp();" class="px-2.5 py-1.5 rounded-xl border border-slate-200" />
+              <label class="font-bold text-slate-600">${t('toDateLabel')}</label><input type="date" value="${state.dateTo}" onchange="state.dateTo=this.value;state.periodPreset='custom';saveState();renderApp();" class="px-2.5 py-1.5 rounded-xl border border-slate-200" />
+              <select onchange="state.reportDoctorFilter=this.value;saveState();renderApp();" class="px-2.5 py-1.5 rounded-xl border border-slate-200 font-bold bg-white"><option value="all">${t('allDoctors')}</option>${(state.doctorsList || []).map(d => `<option value="${d}" ${state.reportDoctorFilter === d ? 'selected' : ''}>${d}</option>`).join('')}</select>
+              <select onchange="state.reportNurseFilter=this.value;saveState();renderApp();" class="px-2.5 py-1.5 rounded-xl border border-slate-200 font-bold bg-white"><option value="all">${t('allNurses')}</option>${(state.nursesList || []).map(n => `<option value="${n}" ${state.reportNurseFilter === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">${cards.map(([k, title, cnt]) => `<div class="bg-white rounded-2xl border ${state.selectedReport === k ? 'border-brand-500 ring-2 ring-brand-500/20' : 'border-slate-200'} p-4 space-y-3"><div class="flex justify-between items-start"><div><div class="text-sm font-extrabold text-slate-900">${title}</div><div class="text-xs text-slate-500">${cnt} rows</div></div><button onclick="state.selectedReport='${k}';renderApp();" class="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold">Preview</button></div><div class="flex gap-2"><button onclick="printReport('${k}')" class="flex-1 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold">${t('btnPrintReport')}</button><button onclick="downloadCsv('${k}')" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold">${t('btnDownloadCsv')}</button></div></div>`).join('')}</div>
+          <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
+            <div class="px-4 py-3 border-b border-slate-100 flex justify-between items-center"><span class="text-sm font-extrabold">${ds.title} (${ds.rows.length})</span><button onclick="printReport('${state.selectedReport}')" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold">${t('btnPrintReport')}</button></div>
+            <table class="w-full text-start"><thead class="bg-slate-50 border-b border-slate-200 text-xs text-slate-500"><tr>${ds.headers.map(h => `<th class="px-3 py-2 text-start">${h}</th>`).join('')}</tr></thead><tbody>${previewRows || `<tr><td colspan="${ds.headers.length}" class="py-8 text-center text-slate-400">No records</td></tr>`}${grandTotalRow}</tbody></table>
+          </div>
+        </div>`;
+    }
+
+    function renderActivityView() {
+      const logs = state.activityLogs.filter(l => inDateRange(String(l.time || '').slice(0, 10)) && (state.activityRole === 'all' || l.role === state.activityRole) && (state.activityDept === 'all' || l.dept === state.activityDept));
+      const rows = logs.map(l => `<tr class="border-b border-slate-100 text-xs hover:bg-slate-50"><td class="px-3 py-2 font-mono whitespace-nowrap">${l.time}</td><td class="px-3 py-2 font-bold whitespace-nowrap">${l.role}</td><td class="px-3 py-2 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 font-bold">${l.action}</span></td><td class="px-3 py-2 whitespace-nowrap">${l.dept === '-' ? '-' : deptLabel(l.dept)}</td><td class="px-3 py-2 text-slate-700">${l.details}</td></tr>`).join('');
+      return `
+        <div class="space-y-4">
+          <div><h2 class="text-xl font-extrabold text-slate-900">${t('activityTitle')}</h2><p class="text-sm text-slate-500">${t('activityDesc')}</p></div>
+          <div class="flex flex-wrap gap-2 bg-white p-3 rounded-2xl border border-slate-200 text-xs">
+            <select onchange="state.activityRole=this.value;renderApp();" class="px-3 py-2 rounded-xl border border-slate-200 font-bold bg-white"><option value="all">All Roles</option><option value="accountant" ${state.activityRole === 'accountant' ? 'selected' : ''}>Accountant</option><option value="nurse" ${state.activityRole === 'nurse' ? 'selected' : ''}>Nurse</option><option value="gm" ${state.activityRole === 'gm' ? 'selected' : ''}>General Manager</option><option value="reports" ${state.activityRole === 'reports' ? 'selected' : ''}>Reports</option></select>
+            <select onchange="state.activityDept=this.value;renderApp();" class="px-3 py-2 rounded-xl border border-slate-200 font-bold bg-white"><option value="all">All Depts</option><option value="facial" ${state.activityDept === 'facial' ? 'selected' : ''}>Facial</option><option value="derma" ${state.activityDept === 'derma' ? 'selected' : ''}>Derma</option><option value="iv" ${state.activityDept === 'iv' ? 'selected' : ''}>IV Vitamin</option><option value="retail" ${state.activityDept === 'retail' ? 'selected' : ''}>Retail</option></select>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200 overflow-x-auto"><table class="w-full text-start"><thead class="bg-slate-50 border-b border-slate-200 text-xs text-slate-500"><tr><th class="px-3 py-2 text-start">Time</th><th class="px-3 py-2 text-start">Role</th><th class="px-3 py-2 text-start">Action</th><th class="px-3 py-2 text-start">Dept</th><th class="px-3 py-2 text-start">Details</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="py-8 text-center text-slate-400">No activity</td></tr>`}</tbody></table></div>
+        </div>`;
+    }
+
+    function resolveRoleByPin(pin) {
+      const p = state.rolePins || { accountant: '1111', gm: '9999', facial: '2101', derma: '2201', iv: '2301', retail: '2401' };
+      if (pin === p.accountant) return { role: 'accountant', dept: 'all', label: 'Accountant' };
+      if (pin === p.gm) return { role: 'gm', dept: 'all', label: 'General Manager' };
+      if (pin === p.facial) return { role: 'nurse', dept: 'facial', label: 'Facial Nurse' };
+      if (pin === p.derma) return { role: 'nurse', dept: 'derma', label: 'Derma Nurse' };
+      if (pin === p.iv) return { role: 'nurse', dept: 'iv', label: 'IV Nurse' };
+      if (pin === p.retail) return { role: 'nurse', dept: 'retail', label: 'Retail Staff' };
+      return null;
+    }
+
+    function getApiUrl() { return (state.sheetsApiUrl || localStorage.getItem('vmc_sheets_api_url') || '').trim(); }
+
+    function openAuthModal() {
+      const urlInput = document.getElementById('loginApiUrl');
+      if (urlInput) urlInput.value = getApiUrl();
+      document.getElementById('loginError')?.classList.add('hidden');
+      document.getElementById('authModal')?.classList.remove('hidden');
+    }
+
+    function submitRoleLogin(e) {
+      e.preventDefault();
+      const username = (document.getElementById('loginUsername')?.value || '').trim();
+      const pin = (document.getElementById('loginPin')?.value || '').trim();
+      const apiUrl = (document.getElementById('loginApiUrl')?.value || '').trim();
+      const err = document.getElementById('loginError');
+      const profile = resolveRoleByPin(pin);
+      if (!profile) {
+        if (err) { err.textContent = state.lang === 'ar' ? 'رمز الدخول غير صحيح.' : 'Invalid PIN code.'; err.classList.remove('hidden'); }
+        return;
+      }
+      if (apiUrl) { state.sheetsApiUrl = apiUrl; localStorage.setItem('vmc_sheets_api_url', apiUrl); }
+      state.session = { username, pin, role: profile.role, dept: profile.dept, label: profile.label, loggedInAt: new Date().toISOString() };
+      state.role = profile.role;
+      if (profile.role === 'nurse' && profile.dept !== 'all') state.dept = profile.dept;
+      logActivity(profile.role, 'SESSION_LOGIN', profile.dept, `${username} (${profile.label})`);
+      saveState(); document.getElementById('authModal')?.classList.add('hidden'); applySessionLock(); renderApp();
+      showToast(state.lang === 'ar' ? `تم الدخول كـ ${profile.label}` : `Signed in as ${profile.label}`, 'success');
+    }
+
+    function logoutSession() { state.session = null; saveState(); applySessionLock(); openAuthModal(); }
+
+    function applySessionLock() {
+      const nav = document.querySelector('header nav'), badge = document.getElementById('sessionBadge'), syncBtn = document.getElementById('syncBtn'), logoutBtn = document.getElementById('logoutBtn'), sess = state.session;
+      if (!sess) { [badge, syncBtn, logoutBtn].forEach(el => el && el.classList.add('hidden')); return; }
+      if (badge) { badge.textContent = `${sess.username} • ${sess.label}`; badge.classList.remove('hidden'); }
+      if (logoutBtn) logoutBtn.classList.remove('hidden');
+      if (syncBtn) syncBtn.classList.toggle('hidden', !getApiUrl());
+      if (!nav) return;
+      if (sess.role === 'nurse') { nav.classList.add('role-locked-nav'); state.role = 'nurse'; state.dept = sess.dept; }
+      else if (sess.role === 'accountant') {
+        nav.classList.remove('role-locked-nav');
+        ['nurse', 'gm'].forEach(r => document.getElementById('tab-' + r)?.classList.add('hidden'));
+        ['accountant', 'reports', 'activity'].forEach(r => document.getElementById('tab-' + r)?.classList.remove('hidden'));
+      } else {
+        nav.classList.remove('role-locked-nav');
+        ['accountant', 'nurse', 'gm', 'reports', 'activity'].forEach(r => document.getElementById('tab-' + r)?.classList.remove('hidden'));
+      }
+    }
+
+    async function syncWithGoogleSheets() {
+      const url = getApiUrl(), sess = state.session;
+      if (!url || !sess) return;
+      try {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'syncState', pin: sess.pin, payload: { items: state.items, invoices: state.invoices, consumptionLogs: state.consumptionLogs, activityLogs: state.activityLogs, rolePins: state.rolePins } }) });
+        const data = await res.json();
+        if (data && data.ok) {
+          if (Array.isArray(data.items) && data.items.length) state.items = data.items;
+          if (Array.isArray(data.invoices) && data.invoices.length) state.invoices = data.invoices;
+          if (Array.isArray(data.consumptionLogs) && data.consumptionLogs.length) state.consumptionLogs = data.consumptionLogs;
+          if (Array.isArray(data.activityLogs) && data.activityLogs.length) state.activityLogs = data.activityLogs;
+          if (data.rolePins && typeof data.rolePins === 'object') state.rolePins = data.rolePins;
+          saveState(); renderApp();
+          showToast(state.lang === 'ar' ? 'تمت المزامنة الكاملة مع Google Sheets' : 'Full sync with Google Sheets completed', 'success');
+        }
+      } catch { showToast(state.lang === 'ar' ? 'تعذر الاتصال بـ Google Sheets' : 'Google Sheets sync failed', 'warning'); }
+    }
+
+    function renderApp() {
+      if (state.session) {
+        if (state.session.role === 'nurse') { state.role = 'nurse'; state.dept = state.session.dept; }
+        else if (state.session.role === 'accountant' && ['nurse', 'gm'].includes(state.role)) state.role = 'accountant';
+      }
+      ['accountant', 'nurse', 'gm', 'reports', 'activity'].forEach(r => {
+        const el = document.getElementById(`tab-${r}`);
+        if (el) el.className = r === state.role ? 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-brand-700 shadow-sm' : 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:text-slate-900';
+      });
+      applySessionLock();
+      const container = document.getElementById('appView');
+      if (state.role === 'accountant') container.innerHTML = renderAccountantView();
+      else if (state.role === 'nurse') container.innerHTML = renderNurseView();
+      else if (state.role === 'gm') container.innerHTML = renderGMView();
+      else if (state.role === 'reports') container.innerHTML = renderReportsView();
+      else container.innerHTML = renderActivityView();
+    }
+
+    applyLang();
+    applySessionLock();
+    renderApp();
+    if (!state.session) openAuthModal();
+    else if (getApiUrl()) setInterval(syncWithGoogleSheets, 60000);
+  </script>
+</body>
+</html>
