@@ -99,10 +99,12 @@
         <button id="tab-activity" onclick="switchRole('activity')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition" data-i18n="roleActivity">سجل الحركات</button>
       </nav>
 
-      <!-- Language & Reset -->
+      <!-- Language & Session -->
       <div class="flex items-center gap-2">
+        <span id="syncStatusBadge" class="hidden px-2 py-1 rounded-lg border text-[11px] font-bold"></span>
         <span id="sessionBadge" class="hidden px-2.5 py-1 rounded-lg bg-brand-50 text-brand-800 border border-brand-200 text-[11px] font-bold"></span>
-        <button id="syncBtn" onclick="syncWithGoogleSheets()" class="hidden px-2.5 py-1.5 rounded-xl border border-brand-200 bg-brand-50 hover:bg-brand-100 text-xs font-bold text-brand-800">مزامنة</button>
+        <button id="syncBtn" onclick="syncWithGoogleSheets(false)" class="hidden px-2.5 py-1.5 rounded-xl border border-brand-200 bg-brand-50 hover:bg-brand-100 text-xs font-bold text-brand-800">مزامنة</button>
+        <button id="fullSyncBtn" onclick="syncWithGoogleSheets(true)" class="hidden px-2.5 py-1.5 rounded-xl border border-slate-300 bg-slate-900 hover:bg-slate-800 text-xs font-bold text-white">مزامنة كاملة</button>
         <button id="logoutBtn" onclick="logoutSession()" class="hidden px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700">خروج</button>
         <span id="lockBadge" class="hidden px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold" data-i18n="monthLockedBadge">الشهر مقفل</span>
         <button onclick="toggleLanguage()" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700" data-i18n="switchLangBtn">English</button>
@@ -132,15 +134,10 @@
           <input id="loginPin" type="password" required placeholder="••••" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono font-bold" />
         </div>
         <div>
-          <label class="block font-bold text-slate-700 mb-1">Google Apps Script Web App URL (Optional)</label>
+          <label class="block font-bold text-slate-700 mb-1">Google Apps Script Web App URL</label>
           <input id="loginApiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-[11px]" />
         </div>
         <div id="loginError" class="hidden text-rose-700 font-bold bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></div>
-        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
-          <div class="font-bold text-slate-800">Default Demo PINs (Change in production):</div>
-          <div>Accountant: <code>1111</code> • GM: <code>9999</code></div>
-          <div>Facial: <code>2101</code> • Derma: <code>2201</code> • IV: <code>2301</code> • Retail: <code>2401</code></div>
-        </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="submit" class="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-extrabold" data-i18n="loginBtn">دخول</button>
         </div>
@@ -294,6 +291,17 @@
   <div id="toastContainer" class="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:bottom-6 sm:end-6 z-50 flex flex-col gap-2 pointer-events-none no-print"></div>
 
   <script>
+    const STORAGE_KEY = 'vmc_inventory_v6';
+    const API_URL_KEY = 'vmc_sheets_api_url';
+    const TODAY_STR = new Date().toISOString().slice(0, 10);
+    let sessionPinMemory = '';
+
+    function uuid() {
+      return (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `op_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+
     function inferCategory(code) {
       const c = String(code || '').toUpperCase();
       if (c.startsWith('IV')) return 'iv';
@@ -306,28 +314,20 @@
       ar: {
         brandTitle: 'فيتامين ميديكال سنتر',
         brandSubtitle: 'نظام إدارة المخزون المركزي والرقابة — أبوظبي',
-        roleAccountant: 'المحاسب',
-        roleNurse: 'ممرضة القسم',
-        roleGM: 'المدير العام',
-        roleReports: 'التقارير والطباعة',
-        roleActivity: 'سجل الحركات',
-        switchLangBtn: 'English',
-        monthLockedBadge: 'الشهر مقفل',
+        roleAccountant: 'المحاسب', roleNurse: 'ممرضة القسم', roleGM: 'المدير العام', roleReports: 'التقارير والطباعة', roleActivity: 'سجل الحركات',
+        switchLangBtn: 'English', monthLockedBadge: 'الشهر مقفل',
         catAll: 'الكل', catDerma: 'ديرما', catFacial: 'فيشيال', catIV: 'فيتامين IV', catRetail: 'بيع مباشر',
         deptFacial: 'قسم الفيشيال', deptDerma: 'قسم الديرما', deptIV: 'قسم فيتامين IV', deptRetail: 'قسم البيع المباشر (Retail)',
         searchCodePlaceholder: 'ابحث بالكود أو امسح الباركود (مثال: IV144, D101)...',
-        accTitle: 'إدارة المخزن المركزي والمحاسبة',
-        accDesc: 'قائمة الأصناف الكاملة (إضافة/تعديل/حذف) وفواتير الموردين مع البونص (10+2) وحساب متوسط التكلفة.',
+        accTitle: 'إدارة المخزن المركزي والمحاسبة', accDesc: 'قائمة الأصناف الكاملة (إضافة/تعديل/حذف) وفواتير الموردين مع البونص (10+2) وحساب متوسط التكلفة.',
         tabCatalog: 'قائمة الأصناف', tabInvoices: 'فاتورة وارد (10+2)',
         btnAddItem: '+ إضافة صنف جديد', btnSaveItem: 'حفظ الصنف', btnCancel: 'إلغاء', btnEdit: 'تعديل', btnDelete: 'حذف', btnBarcode: 'باركود',
         colCode: 'الكود', colItem: 'الصنف', colCategory: 'القسم', colUnits: 'العلبة / الجرعة', colStock: 'الرصيد (علبة / جرعة)',
         colCost: 'التكلفة (AED)', colExpiry: 'الانتهاء', colActions: 'إجراءات',
-        invTitle: 'تسجيل فاتورة وارد من المورد (مخزن مركزي واحد)',
-        invDesc: 'الكمية المجانية (10+2) تضاف للرصيد وتُحسب تلقائياً ضمن متوسط التكلفة.',
+        invTitle: 'تسجيل فاتورة وارد من المورد (مخزن مركزي واحد)', invDesc: 'الكمية المجانية (10+2) تضاف للرصيد وتُحسب تلقائياً ضمن متوسط التكلفة.',
         paidQtyLabel: 'الكمية المدفوعة', bonusQtyLabel: 'الكمية المجانية (بونص)', unitPriceLabel: 'سعر العلبة (AED)',
         batchLabel: 'رقم التشغيلة', expiryLabel: 'تاريخ الانتهاء', btnPostInvoice: 'ترحيل الفاتورة للمخزن',
-        nurseTitle: 'شاشة ممرضة القسم (تسجيل مباشر وتقرير)',
-        nurseDesc: 'اختر القسم، ابحث بالكود، سجل رقم المريض والكمية المستخدمة مع إمكانية التعديل والحذف المباشر.',
+        nurseTitle: 'شاشة ممرضة القسم (تسجيل مباشر وتقرير)', nurseDesc: 'اختر القسم، ابحث بالكود، سجل رقم المريض والكمية المستخدمة مع إمكانية التعديل والحذف المباشر.',
         patientIdLabel: 'رقم ملف المريض', dateLabel: 'التاريخ', qtyDoseLabel: 'الكمية المستخدمة',
         typeLabel: 'النوع', typePatient: 'جلسة مريض', typeWastage: 'تالف / هدر', notesLabel: 'ملاحظات',
         btnRecordUsage: 'تسجيل الاستهلاك', kpiPatientsToday: 'مرضى اليوم', kpiTotalUsed: 'إجمالي المستهلك', kpiWastage: 'مرات الهدر',
@@ -359,8 +359,7 @@
         toastExported: 'تم التصدير بنجاح.', toastImported: 'تم الاستيراد بنجاح.', toastError: 'حدث خطأ أثناء العملية.',
         doctorLabel: 'الدكتور المعالج', nurseLabel: 'الممرضة المسؤولة', doctorShort: 'الدكتور', nurseShort: 'الممرضة',
         doctorNurseShort: 'الدكتور / الممرضة', allDoctors: 'كل الأطباء', allNurses: 'كل الممرضات', chooseOption: '-- اختر --',
-        addDoctorTitle: 'إضافة دكتور', addNurseTitle: 'إضافة ممرضة', addUnitTitle: 'إضافة وحدة', editInvoiceTitle: 'تعديل فاتورة وارد',
-        supplierLabel: 'اسم المورد', invoiceNoLabel: 'رقم الفاتورة', supplierInvCol: 'المورد / رقم الفاتورة',
+        editInvoiceTitle: 'تعديل فاتورة وارد', supplierLabel: 'اسم المورد', invoiceNoLabel: 'رقم الفاتورة', supplierInvCol: 'المورد / رقم الفاتورة',
         addInvoiceLineBtn: '+ إضافة صنف للفاتورة', printDraftInvBtn: 'طباعة مسودة الفاتورة للمطابقة', printInvByNoBtn: 'طباعة فاتورة بالرقم',
         pinMgmtTitle: 'إدارة الأرقام السرية للدخول (PIN)', pinMgmtDesc: 'صلاحية المدير العام فقط — غيّر الرقم السري لكل قسم لمنع التداخل.',
         btnSavePins: 'حفظ الأرقام السرية', colLineValue: 'الإجمالي (AED)', invoiceTotalLabel: 'إجمالي الفاتورة:',
@@ -369,33 +368,26 @@
         addItemFirst: 'أضف صنفاً أولاً', profitLabel: 'الربح:', totalPrefix: 'الإجمالي:',
         alertExpired: 'تنبيه: الصنف منتهي الصلاحية!', alertExpiringSoon: 'تنبيه: الصنف قريب الانتهاء',
         loginTitle: 'تسجيل دخول القسم / الدور', loginSubtitle: 'كل جهاز يدخل برمز القسم الخاص به لمنع التداخل في إدخال البيانات.',
-        loginUserLabel: 'اسم المستخدم / الجهاز', loginPinLabel: 'رمز الدخول (PIN)', loginBtn: 'دخول'
+        loginUserLabel: 'اسم المستخدم / الجهاز', loginPinLabel: 'رمز الدخول (PIN)', loginBtn: 'دخول',
+        confirmDelete: 'هل أنت متأكد من الحذف؟', unauthorized: 'غير مصرح لك بالوصول لهذه الشاشة.'
       },
       en: {
         brandTitle: 'Vitamin Medical Center',
         brandSubtitle: 'Central Inventory & Control System — Abu Dhabi',
-        roleAccountant: 'Accountant',
-        roleNurse: 'Department Nurse',
-        roleGM: 'General Manager',
-        roleReports: 'Reports & Print',
-        roleActivity: 'Activity Log',
-        switchLangBtn: 'العربية',
-        monthLockedBadge: 'Month Locked',
+        roleAccountant: 'Accountant', roleNurse: 'Department Nurse', roleGM: 'General Manager', roleReports: 'Reports & Print', roleActivity: 'Activity Log',
+        switchLangBtn: 'العربية', monthLockedBadge: 'Month Locked',
         catAll: 'All', catDerma: 'Derma', catFacial: 'Facial', catIV: 'IV Vitamin', catRetail: 'Retail',
         deptFacial: 'Facial Dept', deptDerma: 'Derma Dept', deptIV: 'IV Vitamin Dept', deptRetail: 'Retail Dept',
         searchCodePlaceholder: 'Search by code or scan barcode (e.g. IV144, D101)...',
-        accTitle: 'Central Store & Accounting',
-        accDesc: 'Full items catalog (CRUD) and supplier invoices with 10+2 bonus & WAC calculation.',
+        accTitle: 'Central Store & Accounting', accDesc: 'Full items catalog (CRUD) and supplier invoices with 10+2 bonus & WAC calculation.',
         tabCatalog: 'Items Catalog', tabInvoices: 'Supplier Invoice (10+2)',
         btnAddItem: '+ Add New Item', btnSaveItem: 'Save Item', btnCancel: 'Cancel', btnEdit: 'Edit', btnDelete: 'Delete', btnBarcode: 'Barcode',
         colCode: 'Code', colItem: 'Item', colCategory: 'Category', colUnits: 'Pack / Dose', colStock: 'Stock (Pack / Dose)',
         colCost: 'Cost (AED)', colExpiry: 'Expiry', colActions: 'Actions',
-        invTitle: 'Post Supplier Invoice (Single Central Store)',
-        invDesc: 'Bonus quantities (10+2) increase stock and recalculate Weighted Average Cost.',
+        invTitle: 'Post Supplier Invoice (Single Central Store)', invDesc: 'Bonus quantities (10+2) increase stock and recalculate Weighted Average Cost.',
         paidQtyLabel: 'Paid Qty', bonusQtyLabel: 'Bonus Qty (FOC)', unitPriceLabel: 'Pack Price (AED)',
         batchLabel: 'Batch / Lot', expiryLabel: 'Expiry Date', btnPostInvoice: 'Post Invoice',
-        nurseTitle: 'Department Nurse Console & Report',
-        nurseDesc: 'Select department, search by code, log patient ID & dose qty with direct edit/delete.',
+        nurseTitle: 'Department Nurse Console & Report', nurseDesc: 'Select department, search by code, log patient ID & dose qty with direct edit/delete.',
         patientIdLabel: 'Patient File ID', dateLabel: 'Date', qtyDoseLabel: 'Qty Used',
         typeLabel: 'Type', typePatient: 'Patient Session', typeWastage: 'Wastage', notesLabel: 'Notes',
         btnRecordUsage: 'Record Usage', kpiPatientsToday: 'Patients Today', kpiTotalUsed: 'Total Used', kpiWastage: 'Wastage Logs',
@@ -427,8 +419,7 @@
         toastExported: 'Exported successfully.', toastImported: 'Imported successfully.', toastError: 'Operation failed.',
         doctorLabel: 'Treating Doctor', nurseLabel: 'Responsible Nurse', doctorShort: 'Doctor', nurseShort: 'Nurse',
         doctorNurseShort: 'Doctor / Nurse', allDoctors: 'All Doctors', allNurses: 'All Nurses', chooseOption: '-- Select --',
-        addDoctorTitle: 'Add Doctor', addNurseTitle: 'Add Nurse', addUnitTitle: 'Add Unit', editInvoiceTitle: 'Edit Supplier Invoice',
-        supplierLabel: 'Supplier Name', invoiceNoLabel: 'Invoice Number', supplierInvCol: 'Supplier / Invoice #',
+        editInvoiceTitle: 'Edit Supplier Invoice', supplierLabel: 'Supplier Name', invoiceNoLabel: 'Invoice Number', supplierInvCol: 'Supplier / Invoice #',
         addInvoiceLineBtn: '+ Add Item to Invoice', printDraftInvBtn: 'Print Draft Invoice (Verify)', printInvByNoBtn: 'Print Invoice by #',
         pinMgmtTitle: 'Department Access PINs Management', pinMgmtDesc: 'General Manager only — update access PIN for each role/department.',
         btnSavePins: 'Save PINs', colLineValue: 'Total (AED)', invoiceTotalLabel: 'Invoice Total:',
@@ -437,12 +428,10 @@
         addItemFirst: 'Add an item first', profitLabel: 'Profit:', totalPrefix: 'Total:',
         alertExpired: 'Alert: Item is expired!', alertExpiringSoon: 'Alert: Item expiring soon',
         loginTitle: 'Department / Role Sign In', loginSubtitle: 'Each device signs in with its department PIN to prevent conflicts.',
-        loginUserLabel: 'Username / Device', loginPinLabel: 'Access PIN', loginBtn: 'Sign In'
+        loginUserLabel: 'Username / Device', loginPinLabel: 'Access PIN', loginBtn: 'Sign In',
+        confirmDelete: 'Are you sure you want to delete?', unauthorized: 'Not authorized for this view.'
       }
     };
-
-    const STORAGE_KEY = 'vmc_inventory_empty_v2';
-    const TODAY_STR = new Date().toISOString().slice(0, 10);
 
     function defaultState() {
       return {
@@ -457,34 +446,78 @@
         nurseNotes: '', nurseDraftLines: [], doctorsList: ['Dr. Ahmed', 'Dr. Sara', 'Dr. Lina'],
         nursesList: ['Nurse Mona', 'Nurse Huda', 'Nurse Reem'], reportDoctorFilter: 'all', reportNurseFilter: 'all',
         retailPrices: {}, rolePins: { accountant: '1111', gm: '9999', facial: '2101', derma: '2201', iv: '2301', retail: '2401' },
-        session: null, sheetsApiUrl: '', nextUid: 1, nextLogId: 1,
+        session: null, pendingOps: [], nextUid: 1, nextLogId: 1,
         items: [], invoices: [], consumptionLogs: [], activityLogs: []
       };
     }
 
     function loadState() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('vmc_inventory_empty_v2');
         if (!raw) return defaultState();
         const parsed = JSON.parse(raw);
         if (!Array.isArray(parsed.items)) return defaultState();
-        return { ...defaultState(), ...parsed };
+        const merged = { ...defaultState(), ...parsed };
+        if (merged.session && 'pin' in merged.session) delete merged.session.pin;
+        merged.pendingOps = Array.isArray(merged.pendingOps) ? merged.pendingOps : [];
+        return merged;
       } catch {
         return defaultState();
       }
     }
 
     let state = loadState();
-    function saveState() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {} }
+
+    function saveState() {
+      const safeSession = state.session
+        ? { username: state.session.username, role: state.session.role, dept: state.session.dept, label: state.session.label, token: state.session.token || '' }
+        : null;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, session: safeSession })); } catch {}
+      updateSyncBadge();
+    }
+
+    function getApiUrl() {
+      return (localStorage.getItem(API_URL_KEY) || '').trim();
+    }
+
+    function setApiUrlSafe(url) {
+      const clean = (url || '').trim();
+      if (/^https:\/\/script\.google\.com\//i.test(clean)) localStorage.setItem(API_URL_KEY, clean);
+    }
+
+    function updateSyncBadge(forceStatus = null) {
+      const badge = document.getElementById('syncStatusBadge');
+      if (!badge) return;
+      const url = getApiUrl();
+      const pending = (state.pendingOps || []).length;
+      if (!url) { badge.classList.add('hidden'); return; }
+      badge.classList.remove('hidden');
+      if (forceStatus === 'offline') {
+        badge.className = 'px-2 py-1 rounded-lg border text-[11px] font-bold bg-rose-50 text-rose-700 border-rose-200';
+        badge.textContent = `Offline (${pending})`;
+      } else if (pending > 0) {
+        badge.className = 'px-2 py-1 rounded-lg border text-[11px] font-bold bg-amber-50 text-amber-800 border-amber-200';
+        badge.textContent = `Pending (${pending})`;
+      } else {
+        badge.className = 'px-2 py-1 rounded-lg border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200';
+        badge.textContent = 'Synced';
+      }
+    }
+
+    function enqueueOp(op) {
+      state.pendingOps = Array.isArray(state.pendingOps) ? state.pendingOps : [];
+      state.pendingOps.push({ opId: uuid(), ts: new Date().toISOString(), ...op });
+      saveState();
+      if (getApiUrl() && sessionPinMemory) syncWithGoogleSheets(false);
+    }
+
     function t(key) { return (I18N[state.lang] && I18N[state.lang][key]) || key; }
 
     function logActivity(role, action, dept, details) {
-      state.activityLogs.unshift({
-        id: Date.now() + Math.floor(Math.random() * 1000),
-        time: `${TODAY_STR} ${new Date().toTimeString().slice(0, 8)}`,
-        role, action, dept: dept || '-', details
-      });
+      const act = { id: uuid(), time: `${TODAY_STR} ${new Date().toTimeString().slice(0, 8)}`, role, action, dept: dept || '-', details };
+      state.activityLogs.unshift(act);
       if (state.activityLogs.length > 400) state.activityLogs.length = 400;
+      return act;
     }
 
     function showToast(msg, type = 'success') {
@@ -499,14 +532,16 @@
     function getItem(code) { return state.items.find(i => i.code.toUpperCase() === String(code || '').toUpperCase()); }
 
     function getStock(item) {
+      const conv = Math.max(1, Number(item.convFactor || 1));
       const openingPacks = Number(item.openingPacks || 0);
       const purchasedPacks = Number(item.purchasedPacks || 0);
       const usedDoses = state.consumptionLogs.filter(l => l.code === item.code).reduce((s, l) => s + Number(l.qtyDoses || 0), 0);
-      const availPacks = Math.max(0, openingPacks + purchasedPacks - usedDoses);
-      return { availDoses: availPacks, availPacks, usedDoses };
+      const usedPacks = usedDoses / conv;
+      const availPacks = Math.max(0, openingPacks + purchasedPacks - usedPacks);
+      return { availPacks, availDoses: availPacks * conv, usedPacks, usedDoses };
     }
 
-    function daysUntil(dateStr) { return Math.ceil((new Date(dateStr) - new Date(TODAY_STR)) / (1000 * 60 * 60 * 24)); }
+    function daysUntil(dateStr) { return Math.ceil((new Date(dateStr) - new Date(TODAY_STR)) / 86400000); }
     function catLabel(cat) { return ({ derma: t('catDerma'), facial: t('catFacial'), iv: t('catIV'), retail: t('catRetail') })[cat] || cat; }
     function deptLabel(dept) { return ({ facial: t('deptFacial'), derma: t('deptDerma'), iv: t('deptIV'), retail: t('deptRetail') })[dept] || dept; }
 
@@ -520,7 +555,21 @@
     }
 
     function toggleLanguage() { state.lang = state.lang === 'ar' ? 'en' : 'ar'; saveState(); applyLang(); renderApp(); }
-    function switchRole(role) { state.role = role; saveState(); renderApp(); }
+
+    function canAccessRole(role) {
+      if (!state.session) return false;
+      if (state.session.role === 'gm') return true;
+      if (state.session.role === 'accountant') return ['accountant', 'reports', 'activity'].includes(role);
+      if (state.session.role === 'nurse') return role === 'nurse';
+      return false;
+    }
+
+    function switchRole(role) {
+      if (!canAccessRole(role)) return showToast(t('unauthorized'), 'error');
+      state.role = role;
+      saveState();
+      renderApp();
+    }
 
     function openBarcode(code) {
       const item = getItem(code);
@@ -534,7 +583,6 @@
       document.body.classList.remove('print-report');
       document.getElementById('barcodeModal').classList.remove('hidden');
     }
-
     function closeBarcodeModal() { document.getElementById('barcodeModal').classList.add('hidden'); document.body.classList.remove('print-barcode'); }
     function printBarcodeLabel() { document.body.classList.add('print-barcode'); document.body.classList.remove('print-report'); window.print(); }
 
@@ -577,18 +625,22 @@
       const batch = document.getElementById('fBatch').value.trim() || `VMC-${code}`;
       const expiry = document.getElementById('fExpiry').value || '2027-12-31';
 
+      let targetItem;
       if (state.editingUid) {
-        const item = state.items.find(i => i.uid === state.editingUid);
-        if (item) {
-          Object.assign(item, { code, name, category, packUnit, doseUnit: packUnit, convFactor: 1, openingPacks, costPerPack, batch, expiry });
-          logActivity('accountant', 'ITEM_EDIT', '-', `${code} — ${name}`);
+        targetItem = state.items.find(i => i.uid === state.editingUid);
+        if (targetItem) {
+          Object.assign(targetItem, { code, name, category, packUnit, doseUnit: packUnit, convFactor: 1, openingPacks, costPerPack, batch, expiry });
+          const act = logActivity('accountant', 'ITEM_EDIT', '-', `${code} — ${name}`);
+          enqueueOp({ type: 'ITEM_UPSERT', item: targetItem, activity: act });
         }
       } else {
-        state.items.unshift({
+        targetItem = {
           uid: state.nextUid++, code, name, category, packUnit, doseUnit: packUnit, convFactor: 1,
           openingPacks, purchasedPacks: 0, bonusPacks: 0, costPerPack, batch, expiry, actualCountPacks: openingPacks
-        });
-        logActivity('accountant', 'ITEM_ADD', '-', `${code} — ${name}`);
+        };
+        state.items.unshift(targetItem);
+        const act = logActivity('accountant', 'ITEM_ADD', '-', `${code} — ${name}`);
+        enqueueOp({ type: 'ITEM_UPSERT', item: targetItem, activity: act });
       }
       state.showItemForm = false; state.editingUid = null;
       saveState(); showToast(t('toastSaved'), 'success'); renderApp();
@@ -596,9 +648,13 @@
 
     function deleteItem(uid) {
       if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      if (!confirm(t('confirmDelete'))) return;
       const item = state.items.find(i => i.uid === uid);
       state.items = state.items.filter(i => i.uid !== uid);
-      if (item) logActivity('accountant', 'ITEM_DELETE', '-', `${item.code} — ${item.name}`);
+      if (item) {
+        const act = logActivity('accountant', 'ITEM_DELETE', '-', `${item.code} — ${item.name}`);
+        enqueueOp({ type: 'ITEM_DELETE', code: item.code, activity: act });
+      }
       saveState(); showToast(t('toastDeleted'), 'warning'); renderApp();
     }
 
@@ -633,7 +689,6 @@
       document.getElementById('ieBatch').value = inv.batch || '';
       document.getElementById('invoiceEditModal').classList.remove('hidden');
     }
-
     function closeInvoiceEditModal() { document.getElementById('invoiceEditModal').classList.add('hidden'); }
 
     function submitInvoiceEdit(e) {
@@ -648,17 +703,20 @@
       inv.expiry = document.getElementById('ieExpiry').value || inv.expiry;
       inv.batch = document.getElementById('ieBatch').value.trim() || inv.batch;
       recalculateInvoicesForItem(inv.code);
-      logActivity('accountant', 'INVOICE_EDIT', '-', `${inv.code} (Paid:${inv.paidQty}, Bonus:${inv.bonusQty})`);
+      const act = logActivity('accountant', 'INVOICE_EDIT', '-', `${inv.code} (Paid:${inv.paidQty}, Bonus:${inv.bonusQty})`);
+      enqueueOp({ type: 'INVOICE_ADD', invoices: [inv], activity: act });
       saveState(); closeInvoiceEditModal(); showToast(t('toastSaved'), 'success'); renderApp();
     }
 
     function deleteInvoice(id) {
       if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      if (!confirm(t('confirmDelete'))) return;
       const inv = state.invoices.find(v => v.id === id);
       if (!inv) return;
       state.invoices = state.invoices.filter(v => v.id !== id);
       recalculateInvoicesForItem(inv.code);
-      logActivity('accountant', 'INVOICE_DELETE', '-', `${inv.code} (Paid:${inv.paidQty}, Bonus:${inv.bonusQty})`);
+      const act = logActivity('accountant', 'INVOICE_DELETE', '-', `${inv.code} (Paid:${inv.paidQty}, Bonus:${inv.bonusQty})`);
+      enqueueOp({ type: 'INVOICE_DELETE', id, activity: act });
       saveState(); showToast(t('toastDeleted'), 'warning'); renderApp();
     }
 
@@ -687,6 +745,7 @@
       const invoiceNumber = (document.getElementById('invNumber')?.value || state.invoiceNumber || '').trim();
       const date = document.getElementById('invDate')?.value || state.invoiceDate || TODAY_STR;
 
+      const addedInvoices = [];
       lines.forEach(l => {
         const item = getItem(l.code);
         if (!item) return;
@@ -698,11 +757,13 @@
         const wac = newPacks > 0 ? Number(((prevVal + newVal) / newPacks).toFixed(2)) : item.costPerPack;
         item.purchasedPacks += totalIn; item.bonusPacks += Number(l.bonusQty); item.costPerPack = wac;
         item.batch = l.batch || item.batch; item.expiry = l.expiry || item.expiry;
-        item.actualCountPacks = Number(item.actualCountPacks || 0) + totalIn;
-        state.invoices.unshift({ id: Date.now() + Math.floor(Math.random() * 10000), date, supplier, invoiceNumber, code: item.code, name: item.name, paidQty: l.paidQty, bonusQty: l.bonusQty, unitPrice: l.unitPrice, wac, batch: l.batch, expiry: l.expiry });
+        const invRecord = { id: Date.now() + Math.floor(Math.random() * 10000), date, supplier, invoiceNumber, code: item.code, name: item.name, paidQty: l.paidQty, bonusQty: l.bonusQty, unitPrice: l.unitPrice, wac, batch: l.batch, expiry: l.expiry };
+        state.invoices.unshift(invRecord);
+        addedInvoices.push(invRecord);
       });
 
-      logActivity('accountant', 'MULTI_INVOICE_IN', '-', `${supplier} (${invoiceNumber || '-'}) — ${lines.length} items`);
+      const act = logActivity('accountant', 'MULTI_INVOICE_IN', '-', `${supplier} (${invoiceNumber || '-'}) — ${lines.length} items`);
+      enqueueOp({ type: 'INVOICE_ADD', invoices: addedInvoices, activity: act });
       state.invoiceDraftLines = [];
       saveState(); showToast(t('toastSaved'), 'success'); renderApp();
     }
@@ -833,7 +894,7 @@
       if (!item) return showToast(t('toastError'), 'error');
       const qtyDoses = Math.max(0.1, parseFloat(document.getElementById('nQty')?.value) || 0);
       const st = getStock(item);
-      if (qtyDoses > st.availPacks) return showToast(t('toastError'), 'error');
+      if (qtyDoses > st.availDoses) return showToast(t('toastError'), 'error');
       const docVal = (document.getElementById('nDoctor')?.value || state.nurseDoctor || '').trim();
       const nurseVal = (document.getElementById('nNurse')?.value || state.nurseName || '').trim();
       const expDays = daysUntil(item.expiry);
@@ -853,15 +914,24 @@
       const notes = (document.getElementById('nNotes')?.value || state.nurseNotes || '').trim();
       const lines = state.nurseDraftLines || [];
       if (!patientId || !lines.length) return showToast(t('toastError'), 'error');
+      for (const l of lines) {
+        const item = getItem(l.code);
+        if (!item || Number(l.qtyDoses || 0) > getStock(item).availDoses) return showToast(t('toastError'), 'error');
+      }
       const fallbackDoc = (document.getElementById('nDoctor')?.value || state.nurseDoctor || '').trim();
       const fallbackNurse = (document.getElementById('nNurse')?.value || state.nurseName || '').trim();
+      const addedLogs = [];
+      let lastAct = null;
       lines.forEach(l => {
         const doc = l.doctor || fallbackDoc;
         const nrs = l.nurseName || fallbackNurse;
-        state.consumptionLogs.unshift({ id: state.nextLogId++, date, dept: state.dept, patientId, code: l.code, qtyDoses: l.qtyDoses, type, doctor: doc, nurseName: nrs, notes });
-        logActivity('nurse', type === 'wastage' ? 'WASTAGE_ADD' : 'CONSUME_ADD', state.dept, `Patient ${patientId} | Dr:${doc || '-'} | Nurse:${nrs || '-'} | ${l.code} | ${l.qtyDoses} ${l.unit}`);
+        const rec = { id: state.nextLogId++, date, dept: state.dept, patientId, code: l.code, qtyDoses: l.qtyDoses, type, doctor: doc, nurseName: nrs, notes };
+        state.consumptionLogs.unshift(rec);
+        addedLogs.push(rec);
+        lastAct = logActivity('nurse', type === 'wastage' ? 'WASTAGE_ADD' : 'CONSUME_ADD', state.dept, `Patient ${patientId} | Dr:${doc || '-'} | Nurse:${nrs || '-'} | ${l.code} | ${l.qtyDoses} ${l.unit}`);
       });
       ensureStaffSaved(fallbackDoc, fallbackNurse);
+      enqueueOp({ type: 'CONSUME_ADD', logs: addedLogs, activity: lastAct });
       state.nurseDraftLines = [];
       saveState(); showToast(t('toastSaved'), 'success'); renderApp();
     }
@@ -881,7 +951,6 @@
       document.getElementById('neNotes').value = log.notes || '';
       document.getElementById('nurseEditModal').classList.remove('hidden');
     }
-
     function closeNurseEditModal() { document.getElementById('nurseEditModal').classList.add('hidden'); }
 
     function submitNurseEdit(e) {
@@ -900,15 +969,18 @@
       if (item && qtyDoses > getStock(item).availDoses + Number(log.qtyDoses || 0)) return showToast(t('toastError'), 'error');
       ensureStaffSaved(doctor, nurseName);
       Object.assign(log, { patientId, date, qtyDoses, doctor, nurseName, notes });
-      logActivity('nurse', 'CONSUME_EDIT', log.dept, `${log.code}: ${patientId}/${qtyDoses}`);
+      const act = logActivity('nurse', 'CONSUME_EDIT', log.dept, `${log.code}: ${patientId}/${qtyDoses}`);
+      enqueueOp({ type: 'CONSUME_EDIT', log, activity: act });
       saveState(); closeNurseEditModal(); showToast(t('toastSaved'), 'success'); renderApp();
     }
 
     function deleteNurseLog(id) {
       if (state.monthLocked) return showToast(t('toastLocked'), 'error');
+      if (!confirm(t('confirmDelete'))) return;
       const log = state.consumptionLogs.find(l => l.id === id);
       state.consumptionLogs = state.consumptionLogs.filter(l => l.id !== id);
-      if (log) logActivity('nurse', 'CONSUME_DELETE', log.dept, `Deleted ${log.code} | ${log.patientId} | ${log.qtyDoses}`);
+      const act = log ? logActivity('nurse', 'CONSUME_DELETE', log.dept, `Deleted ${log.code} | ${log.patientId} | ${log.qtyDoses}`) : null;
+      enqueueOp({ type: 'CONSUME_DELETE', id, activity: act });
       saveState(); showToast(t('toastDeleted'), 'warning'); renderApp();
     }
 
@@ -923,15 +995,8 @@
       const val = prompt(kind === 'doctor' ? (state.lang === 'ar' ? 'أدخل اسم الدكتور الجديد:' : 'Enter new doctor name:') : (state.lang === 'ar' ? 'أدخل اسم الممرضة الجديدة:' : 'Enter new nurse name:'));
       if (!val || !val.trim()) return;
       const clean = val.trim();
-      if (kind === 'doctor') {
-        state.doctorsList = state.doctorsList || [];
-        if (!state.doctorsList.includes(clean)) state.doctorsList.unshift(clean);
-        state.nurseDoctor = clean;
-      } else {
-        state.nursesList = state.nursesList || [];
-        if (!state.nursesList.includes(clean)) state.nursesList.unshift(clean);
-        state.nurseName = clean;
-      }
+      if (kind === 'doctor') { if (!state.doctorsList.includes(clean)) state.doctorsList.unshift(clean); state.nurseDoctor = clean; }
+      else { if (!state.nursesList.includes(clean)) state.nursesList.unshift(clean); state.nurseName = clean; }
       saveState(); renderApp(); showToast(t('toastSaved'), 'success');
     }
 
@@ -1043,7 +1108,8 @@
       const item = getItem(code);
       if (!item) return;
       item.actualCountPacks = Math.max(0, parseFloat(val) || 0);
-      logActivity('gm', 'AUDIT_COUNT', '-', `${code} actual = ${item.actualCountPacks}`);
+      const act = logActivity('gm', 'AUDIT_COUNT', '-', `${code} actual = ${item.actualCountPacks}`);
+      enqueueOp({ type: 'AUDIT_COUNT', code, actualCountPacks: item.actualCountPacks, activity: act });
       saveState(); renderApp();
     }
 
@@ -1068,8 +1134,9 @@
       if (vals.some(v => v.length < 4)) return showToast(state.lang === 'ar' ? 'يجب أن يكون كل رقم سري 4 أرقام/أحرف على الأقل.' : 'Each PIN must be at least 4 characters.', 'error');
       if (new Set(vals).size !== vals.length) return showToast(state.lang === 'ar' ? 'لا يمكن تكرار نفس الرقم السري لأكثر من قسم.' : 'Duplicate PINs are not allowed.', 'error');
       state.rolePins = newPins;
-      if (state.session && state.session.role === 'gm') state.session.pin = newPins.gm;
-      logActivity('gm', 'PINS_UPDATED', '-', 'Updated department access PINs');
+      sessionPinMemory = newPins.gm;
+      const act = logActivity('gm', 'PINS_UPDATED', '-', 'Updated department access PINs');
+      enqueueOp({ type: 'PINS_UPDATE', rolePins: newPins, activity: act });
       saveState(); showToast(t('toastSaved'), 'success'); renderApp();
     }
 
@@ -1151,7 +1218,7 @@
     function computeReconRows() {
       let grandTotalValue = 0;
       const rows = state.items.map(i => {
-        const conv = Number(i.convFactor || 1), opening = Number(i.openingPacks || 0), incoming = Number(i.purchasedPacks || 0);
+        const conv = Math.max(1, Number(i.convFactor || 1)), opening = Number(i.openingPacks || 0), incoming = Number(i.purchasedPacks || 0);
         const consumedPacks = state.consumptionLogs.filter(l => l.code === i.code && inDateRange(l.date)).reduce((s, l) => s + Number(l.qtyDoses || 0), 0) / conv;
         const currentBalance = Math.max(0, opening + incoming - consumedPacks);
         const price = Number(i.costPerPack || 0), totalValue = currentBalance * price, actual = Number(i.actualCountPacks ?? currentBalance);
@@ -1218,7 +1285,7 @@
     }
 
     function exportHtmlSnapshot() {
-      const safeJson = JSON.stringify(state).replace(/</g, '\\u003c');
+      const safeJson = JSON.stringify({ ...state, pendingOps: [] }).replace(/</g, '\\u003c');
       const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>VMC Snapshot ${TODAY_STR}</title><script id="vmc-data" type="application/json">${safeJson}<\/script></head><body><h3>Vitamin Medical Center Snapshot (${TODAY_STR})</h3><p>Items: ${state.items.length}</p></body></html>`;
       const blob = new Blob([html], { type: 'text/html;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
@@ -1271,14 +1338,16 @@
             const code = String(r.Code || r.code || '').trim().toUpperCase();
             const name = String(r.Name || r.Items || r.name || '').trim();
             if (!code || !name) return;
-            const existing = getItem(code);
-            if (existing) {
-              existing.name = name;
-              if (r.Expiry) existing.expiry = String(r.Expiry);
-              if (r.Cost_AED) existing.costPerPack = parseFloat(r.Cost_AED) || existing.costPerPack;
+            let target = getItem(code);
+            if (target) {
+              target.name = name;
+              if (r.Expiry) target.expiry = String(r.Expiry);
+              if (r.Cost_AED) target.costPerPack = parseFloat(r.Cost_AED) || target.costPerPack;
             } else {
-              state.items.unshift({ uid: state.nextUid++, code, name, category: inferCategory(code), packUnit: String(r.PackUnit || 'Box'), doseUnit: String(r.DoseUnit || 'ml'), convFactor: parseFloat(r.ConvFactor) || 10, openingPacks: 5, purchasedPacks: 0, bonusPacks: 0, costPerPack: parseFloat(r.Cost_AED) || 100, batch: `VMC-${code}`, expiry: String(r.Expiry || '2027-12-31'), actualCountPacks: 5 });
+              target = { uid: state.nextUid++, code, name, category: inferCategory(code), packUnit: String(r.PackUnit || 'Box'), doseUnit: String(r.DoseUnit || 'ml'), convFactor: parseFloat(r.ConvFactor) || 10, openingPacks: 5, purchasedPacks: 0, bonusPacks: 0, costPerPack: parseFloat(r.Cost_AED) || 100, batch: `VMC-${code}`, expiry: String(r.Expiry || '2027-12-31'), actualCountPacks: 5 };
+              state.items.unshift(target);
             }
+            enqueueOp({ type: 'ITEM_UPSERT', item: target });
             count++;
           });
           logActivity('reports', 'IMPORT_EXCEL', '-', `${count} items from ${file.name}`); saveState(); closeImportModal(); renderApp(); showToast(`${t('toastImported')} (${count})`, 'success');
@@ -1346,8 +1415,6 @@
       return null;
     }
 
-    function getApiUrl() { return (state.sheetsApiUrl || localStorage.getItem('vmc_sheets_api_url') || '').trim(); }
-
     function openAuthModal() {
       const urlInput = document.getElementById('loginApiUrl');
       if (urlInput) urlInput.value = getApiUrl();
@@ -1355,34 +1422,50 @@
       document.getElementById('authModal')?.classList.remove('hidden');
     }
 
-    function submitRoleLogin(e) {
+    async function submitRoleLogin(e) {
       e.preventDefault();
       const username = (document.getElementById('loginUsername')?.value || '').trim();
       const pin = (document.getElementById('loginPin')?.value || '').trim();
       const apiUrl = (document.getElementById('loginApiUrl')?.value || '').trim();
       const err = document.getElementById('loginError');
-      const profile = resolveRoleByPin(pin);
+      if (apiUrl) setApiUrlSafe(apiUrl);
+
+      let profile = null;
+      if (getApiUrl()) {
+        try {
+          const res = await fetch(getApiUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'login', pin }) });
+          const data = await res.json();
+          if (data && data.ok && data.session) profile = data.session;
+        } catch {}
+      }
+      if (!profile && !getApiUrl()) profile = resolveRoleByPin(pin);
       if (!profile) {
-        if (err) { err.textContent = state.lang === 'ar' ? 'رمز الدخول غير صحيح.' : 'Invalid PIN code.'; err.classList.remove('hidden'); }
+        if (err) { err.textContent = state.lang === 'ar' ? 'رمز الدخول غير صحيح أو تعذر التحقق من الخادم.' : 'Invalid PIN or server auth failed.'; err.classList.remove('hidden'); }
         return;
       }
-      if (apiUrl) { state.sheetsApiUrl = apiUrl; localStorage.setItem('vmc_sheets_api_url', apiUrl); }
-      state.session = { username, pin, role: profile.role, dept: profile.dept, label: profile.label, loggedInAt: new Date().toISOString() };
+
+      sessionPinMemory = pin;
+      state.session = { username, role: profile.role, dept: profile.dept, label: profile.label, token: profile.token || uuid() };
       state.role = profile.role;
       if (profile.role === 'nurse' && profile.dept !== 'all') state.dept = profile.dept;
       logActivity(profile.role, 'SESSION_LOGIN', profile.dept, `${username} (${profile.label})`);
-      saveState(); document.getElementById('authModal')?.classList.add('hidden'); applySessionLock(); renderApp();
+      saveState();
+      document.getElementById('authModal')?.classList.add('hidden');
+      applySessionLock(); renderApp();
       showToast(state.lang === 'ar' ? `تم الدخول كـ ${profile.label}` : `Signed in as ${profile.label}`, 'success');
+      if (getApiUrl()) syncWithGoogleSheets(false);
     }
 
-    function logoutSession() { state.session = null; saveState(); applySessionLock(); openAuthModal(); }
+    function logoutSession() { sessionPinMemory = ''; state.session = null; saveState(); applySessionLock(); openAuthModal(); }
 
     function applySessionLock() {
-      const nav = document.querySelector('header nav'), badge = document.getElementById('sessionBadge'), syncBtn = document.getElementById('syncBtn'), logoutBtn = document.getElementById('logoutBtn'), sess = state.session;
-      if (!sess) { [badge, syncBtn, logoutBtn].forEach(el => el && el.classList.add('hidden')); return; }
-      if (badge) { badge.textContent = `${sess.username} • ${sess.label}`; badge.classList.remove('hidden'); }
-      if (logoutBtn) logoutBtn.classList.remove('hidden');
-      if (syncBtn) syncBtn.classList.toggle('hidden', !getApiUrl());
+      const nav = document.querySelector('header nav'), badge = document.getElementById('sessionBadge'), syncBtn = document.getElementById('syncBtn'), fullSyncBtn = document.getElementById('fullSyncBtn'), logoutBtn = document.getElementById('logoutBtn'), sess = state.session;
+      if (!sess) { [badge, syncBtn, fullSyncBtn, logoutBtn].forEach(el => el && el.classList.add('hidden')); return; }
+      badge.textContent = `${sess.username} • ${sess.label}`;
+      badge.classList.remove('hidden');
+      logoutBtn.classList.remove('hidden');
+      syncBtn.classList.toggle('hidden', !getApiUrl());
+      fullSyncBtn.classList.toggle('hidden', !(getApiUrl() && sess.role === 'gm'));
       if (!nav) return;
       if (sess.role === 'nurse') { nav.classList.add('role-locked-nav'); state.role = 'nurse'; state.dept = sess.dept; }
       else if (sess.role === 'accountant') {
@@ -1393,30 +1476,45 @@
         nav.classList.remove('role-locked-nav');
         ['accountant', 'nurse', 'gm', 'reports', 'activity'].forEach(r => document.getElementById('tab-' + r)?.classList.remove('hidden'));
       }
+      updateSyncBadge();
     }
 
-    async function syncWithGoogleSheets() {
+    async function syncWithGoogleSheets(forceReplace = false) {
       const url = getApiUrl(), sess = state.session;
-      if (!url || !sess) return;
+      if (!url || !sess || !sessionPinMemory) return;
       try {
-        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'syncState', pin: sess.pin, payload: { items: state.items, invoices: state.invoices, consumptionLogs: state.consumptionLogs, activityLogs: state.activityLogs, rolePins: state.rolePins } }) });
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: forceReplace ? 'syncState' : 'appendOps',
+            pin: sessionPinMemory,
+            forceReplace: Boolean(forceReplace && sess.role === 'gm'),
+            ops: state.pendingOps || [],
+            payload: forceReplace ? { items: state.items, invoices: state.invoices, consumptionLogs: state.consumptionLogs, activityLogs: state.activityLogs, rolePins: state.rolePins } : undefined
+          })
+        });
         const data = await res.json();
         if (data && data.ok) {
-          if (Array.isArray(data.items) && data.items.length) state.items = data.items;
-          if (Array.isArray(data.invoices) && data.invoices.length) state.invoices = data.invoices;
-          if (Array.isArray(data.consumptionLogs) && data.consumptionLogs.length) state.consumptionLogs = data.consumptionLogs;
-          if (Array.isArray(data.activityLogs) && data.activityLogs.length) state.activityLogs = data.activityLogs;
+          state.pendingOps = [];
+          if (Array.isArray(data.items)) state.items = data.items;
+          if (Array.isArray(data.invoices)) state.invoices = data.invoices;
+          if (Array.isArray(data.consumptionLogs)) state.consumptionLogs = data.consumptionLogs;
+          if (Array.isArray(data.activityLogs)) state.activityLogs = data.activityLogs;
           if (data.rolePins && typeof data.rolePins === 'object') state.rolePins = data.rolePins;
           saveState(); renderApp();
-          showToast(state.lang === 'ar' ? 'تمت المزامنة الكاملة مع Google Sheets' : 'Full sync with Google Sheets completed', 'success');
+          showToast(state.lang === 'ar' ? 'تمت المزامنة مع Google Sheets' : 'Synced with Google Sheets', 'success');
         }
-      } catch { showToast(state.lang === 'ar' ? 'تعذر الاتصال بـ Google Sheets' : 'Google Sheets sync failed', 'warning'); }
+      } catch {
+        updateSyncBadge('offline');
+        showToast(state.lang === 'ar' ? 'تعذر الاتصال — العمليات محفوظة في الانتظار' : 'Offline — ops queued', 'warning');
+      }
     }
 
     function renderApp() {
       if (state.session) {
         if (state.session.role === 'nurse') { state.role = 'nurse'; state.dept = state.session.dept; }
-        else if (state.session.role === 'accountant' && ['nurse', 'gm'].includes(state.role)) state.role = 'accountant';
+        else if (!canAccessRole(state.role)) state.role = state.session.role === 'gm' ? 'gm' : state.session.role;
       }
       ['accountant', 'nurse', 'gm', 'reports', 'activity'].forEach(r => {
         const el = document.getElementById(`tab-${r}`);
@@ -1435,7 +1533,7 @@
     applySessionLock();
     renderApp();
     if (!state.session) openAuthModal();
-    else if (getApiUrl()) setInterval(syncWithGoogleSheets, 60000);
+    else if (getApiUrl()) setInterval(() => syncWithGoogleSheets(false), 60000);
   </script>
 </body>
 </html>
