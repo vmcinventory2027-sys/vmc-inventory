@@ -532,10 +532,13 @@
     function getItem(code) { return state.items.find(i => i.code.toUpperCase() === String(code || '').toUpperCase()); }
 
     function getStock(item) {
+      const codeKey = String(item.code || '').trim().toUpperCase();
       const conv = Math.max(1, Number(item.convFactor || 1));
       const openingPacks = Number(item.openingPacks || 0);
       const purchasedPacks = Number(item.purchasedPacks || 0);
-      const usedDoses = state.consumptionLogs.filter(l => l.code === item.code).reduce((s, l) => s + Number(l.qtyDoses || 0), 0);
+      const usedDoses = state.consumptionLogs
+        .filter(l => String(l.code || '').trim().toUpperCase() === codeKey)
+        .reduce((s, l) => s + Number(l.qtyDoses || 0), 0);
       const usedPacks = usedDoses / conv;
       const availPacks = Math.max(0, openingPacks + purchasedPacks - usedPacks);
       return { availPacks, availDoses: availPacks * conv, usedPacks, usedDoses };
@@ -763,6 +766,10 @@
       });
 
       const act = logActivity('accountant', 'MULTI_INVOICE_IN', '-', `${supplier} (${invoiceNumber || '-'}) — ${lines.length} items`);
+      addedInvoices.forEach(inv => {
+        const upItem = getItem(inv.code);
+        if (upItem) enqueueOp({ type: 'ITEM_UPSERT', item: upItem });
+      });
       enqueueOp({ type: 'INVOICE_ADD', invoices: addedInvoices, activity: act });
       state.invoiceDraftLines = [];
       saveState(); showToast(t('toastSaved'), 'success'); renderApp();
@@ -1333,18 +1340,72 @@
               return obj;
             });
           }
+          const pickField = (row, keys) => {
+            for (const k of keys) {
+              if (row[k] !== undefined && String(row[k]).trim() !== '') return row[k];
+            }
+            return '';
+          };
+          const normalizeDate = (val) => {
+            const s = String(val || '').trim();
+            if (!s) return '2027-12-31';
+            if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+            const m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+            if (m) {
+              const dd = m[1].padStart(2, '0');
+              const mm = m[2].padStart(2, '0');
+              const yy = m[3].length === 2 ? `20${m[3]}` : m[3];
+              return `${yy}-${mm}-${dd}`;
+            }
+            return s;
+          };
+          const normalizeCategory = (rawCat, code) => {
+            const c = String(rawCat || '').trim().toLowerCase();
+            if (c.includes('iv') || c.includes('فيتامين')) return 'iv';
+            if (c.includes('facial') || c.includes('فيشيال')) return 'facial';
+            if (c.includes('retail') || c.includes('بيع')) return 'retail';
+            if (c.includes('derma') || c.includes('ديرما')) return 'derma';
+            return inferCategory(code);
+          };
           let count = 0;
           rows.forEach(r => {
-            const code = String(r.Code || r.code || '').trim().toUpperCase();
-            const name = String(r.Name || r.Items || r.name || '').trim();
+            const code = String(pickField(r, ['Code', 'code', 'الكود', 'كود الصنف'])).trim().toUpperCase();
+            const name = String(pickField(r, ['Name', 'Item', 'Items', 'name', 'الصنف', 'اسم الصنف'])).trim();
             if (!code || !name) return;
+            const catRaw = pickField(r, ['Category', 'category', 'القسم']);
+            const packRaw = pickField(r, ['Pack / Dose', 'PackUnit', 'packUnit', 'العلبة / الجرعة', 'الوحدة']);
+            const packUnit = String(packRaw || 'Piece').split('(')[0].trim() || 'Piece';
+            const openingRaw = pickField(r, ['Current Balance', 'Opening', 'openingPacks', 'الرصيد الحالي', 'أول المدة']);
+            const openingVal = openingRaw !== '' ? Math.max(0, parseFloat(openingRaw) || 0) : 0;
+            const costRaw = pickField(r, ['Cost_AED', 'Price (WAC)', 'Price', 'costPerPack', 'السعر (WAC)', 'التكلفة (AED)']);
+            const costVal = costRaw !== '' ? Math.max(0, parseFloat(costRaw) || 0) : 0;
+            const expiryVal = normalizeDate(pickField(r, ['Expiry', 'expiry', 'الانتهاء', 'تاريخ الانتهاء']));
+            const convVal = Math.max(1, parseFloat(pickField(r, ['ConvFactor', 'convFactor'])) || 1);
             let target = getItem(code);
             if (target) {
               target.name = name;
-              if (r.Expiry) target.expiry = String(r.Expiry);
-              if (r.Cost_AED) target.costPerPack = parseFloat(r.Cost_AED) || target.costPerPack;
+              if (catRaw) target.category = normalizeCategory(catRaw, code);
+              if (packRaw) { target.packUnit = packUnit; target.doseUnit = packUnit; }
+              if (openingRaw !== '') target.openingPacks = openingVal;
+              if (costRaw !== '') target.costPerPack = costVal;
+              if (expiryVal) target.expiry = expiryVal;
             } else {
-              target = { uid: state.nextUid++, code, name, category: inferCategory(code), packUnit: String(r.PackUnit || 'Box'), doseUnit: String(r.DoseUnit || 'ml'), convFactor: parseFloat(r.ConvFactor) || 10, openingPacks: 5, purchasedPacks: 0, bonusPacks: 0, costPerPack: parseFloat(r.Cost_AED) || 100, batch: `VMC-${code}`, expiry: String(r.Expiry || '2027-12-31'), actualCountPacks: 5 };
+              target = {
+                uid: state.nextUid++,
+                code,
+                name,
+                category: normalizeCategory(catRaw, code),
+                packUnit,
+                doseUnit: packUnit,
+                convFactor: convVal,
+                openingPacks: openingVal,
+                purchasedPacks: 0,
+                bonusPacks: 0,
+                costPerPack: costVal,
+                batch: `VMC-${code}`,
+                expiry: expiryVal,
+                actualCountPacks: openingVal
+              };
               state.items.unshift(target);
             }
             enqueueOp({ type: 'ITEM_UPSERT', item: target });
