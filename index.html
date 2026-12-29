@@ -706,6 +706,8 @@
       inv.expiry = document.getElementById('ieExpiry').value || inv.expiry;
       inv.batch = document.getElementById('ieBatch').value.trim() || inv.batch;
       recalculateInvoicesForItem(inv.code);
+      const updatedItem = getItem(inv.code);
+      if (updatedItem) enqueueOp({ type: 'ITEM_UPSERT', item: updatedItem });
       const act = logActivity('accountant', 'INVOICE_EDIT', '-', `${inv.code} (Paid:${inv.paidQty}, Bonus:${inv.bonusQty})`);
       enqueueOp({ type: 'INVOICE_ADD', invoices: [inv], activity: act });
       saveState(); closeInvoiceEditModal(); showToast(t('toastSaved'), 'success'); renderApp();
